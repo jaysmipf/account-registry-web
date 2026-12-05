@@ -10,8 +10,8 @@ export const config = {
   // address opens development instead (builds from Bitrig), for testing.
   environment: "production",
   apiTokens: {
-    development: "",
-    production: "",
+    development: "c79e580580001fc8caa38ec57f91fb2a47982f84652b80b231544efdc7eba384",
+    production: "ea7be56ccc87b40299144eac07411218803cb8462ff91ba5df193325244ad8fa",
   },
   // Signed in with no activity for this long, the website signs out, since it shows finances.
   idleSignOutMinutes: 30,
