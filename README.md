@@ -1,0 +1,64 @@
+# Account Registry on the Web
+
+A view-only browser version of Account Registry. Sign in with the Apple Account the app's
+iCloud Sync uses, and the site reads the household straight from iCloud (CloudKit JS): the
+owner's private database, or the shared database for a household shared with you. Nothing is
+written to iCloud, and nothing but display choices is saved in the browser.
+
+Hosted on GitHub Pages at https://money.fastnotes.info. Plain HTML, CSS, and JavaScript with no
+build step: edit the files and push.
+
+## Plan
+
+1. **Done: Dashboard and registers.** Net Worth (with the 12-month chart), This Month, Account
+   Balances (tiles, or every account when expanded, with Hide $0 Credit Cards), Heads Up for
+   cash accounts projected to go negative, Recurring for the next three weeks, and Upcoming
+   Events. All Transactions and each account's register with running balances, search, and
+   the cleared filter; investments and loans show their balance updates.
+2. **Next screens, one at a time:** Recurring, Balance Forecast, Budget, Insights, Trends,
+   Liabilities and Payoff Plan, Savings Goals, Upcoming Events, Business Expense.
+3. **Later: read/write**, starting with adding a transaction. Records must be written the way
+   Core Data's iCloud sync expects (every `CD_` field, `CD_entityName`), so this waits until
+   the view-only site has been reliable for a while.
+
+## One-time setup
+
+1. **Web keys.** In [CloudKit Console](https://icloud.developer.apple.com), open the container
+   `iCloud.com.solid.education.AccountRegistry` › Tokens & Keys › API Tokens, and make one for
+   **Development** and one for **Production**: Sign-in Callback “Post Message”, Allowed Origins
+   `https://money.fastnotes.info` (add `http://127.0.0.1:8765` to the Development one for
+   testing on this Mac). Paste them into `config.js`.
+2. **Production schema.** Deploy the schema to Production (including `CD_scheduledAmountsRaw`
+   from model v9), so TestFlight data has every field.
+3. **GitHub.** Make a repository (for example `account-registry-web`), push this folder, and turn
+   on Pages (Settings › Pages › Deploy from branch `main`, folder `/`). Set the custom domain to
+   `money.fastnotes.info` and turn on Enforce HTTPS once it's offered. Free GitHub accounts
+   publish Pages from public repositories only; the code holds no data or secrets.
+4. **DNS.** Where `fastnotes.info` is registered, add a CNAME record: `money` → `jaysmipf.github.io`.
+
+## Files
+
+- `app.js`: sign-in and sign-out, the sidebar, pages, loading, and signing out after 30
+  minutes with no activity (`config.idleSignOutMinutes`).
+- `cloud.js`: reading the records from iCloud (read only, nothing cached).
+- `records.js`: turning the app's `CD_` records into accounts, categories, transactions,
+  recurring items, and events; picks the household like the app (shared first).
+- `calc.js`: the app's calculations, each naming the Swift type it copies. **When a rule
+  changes in the app, change it here too.**
+- `dashboard.js`, `register.js`: the pages.
+- `ui.js`: elements, amounts, line icons standing in for SF Symbols, cards.
+- `dates.js`: day-based dates (the app's `DayDate`).
+- `sample.js`: made-up records for `?sample`.
+- `styles.css`: the app's Forest colors, corner sizes, and red and green, light and dark.
+
+## Environments and testing
+
+- The site uses **Production** (TestFlight and App Store data). Add `?env=dev` for
+  **Development** (builds run from Bitrig).
+- `?sample` shows made-up data with no sign-in, for checking layouts:
+  `python3 -m http.server 8765 --bind 127.0.0.1`, then open http://127.0.0.1:8765/?sample.
+
+## Releasing
+
+Run `./bump-version.sh` before committing, so browsers fetch the new files instead of a saved
+copy. A new `.js` file must also be added to the import map in `index.html`. Then `git push`.

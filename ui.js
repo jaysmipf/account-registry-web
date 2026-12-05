@@ -1,0 +1,120 @@
+// Building blocks for pages: elements, amounts, icons, and cards in the app's style.
+
+/// Builds an element: el("p", { className: "muted" }, "Text", child…). Text is always set as
+/// text, never as HTML, since payees and notes come from the data.
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value == null || value === false) continue;
+    if (key.startsWith("on")) node.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child == null || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const wholeCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const compactCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
+
+/// "$1,234.56", or "-$1,234.56" for negatives (the app's Money.format).
+export function money(cents, { whole = false } = {}) {
+  const text = (whole ? wholeCurrency : currency).format(Math.abs(cents) / 100);
+  return cents < 0 ? `-${text}` : text;
+}
+
+export const compactMoney = (cents) => compactCurrency.format(cents / 100);
+
+/// An amount, red when negative like the app's AmountText.
+export function amount(cents, className = "") {
+  return el("span", { className: `amount ${cents < 0 ? "negative" : ""} ${className}`.trim() }, money(cents));
+}
+
+export const formatDate = (date, options) => date.toLocaleDateString("en-US", options);
+export const shortDate = (date) => formatDate(date, { month: "short", day: "numeric", year: "numeric" });
+
+// MARK: Icons
+//
+// Simple line icons standing in for the app's SF Symbols, drawn on a 24-point grid.
+
+const paths = {
+  dashboard: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  list: "M4 5h16v14H4zM8 9h8M8 12h8M8 15h5",
+  cash: "M3 7h18v10H3zM12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 10v4M18 10v4",
+  savings: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M14.5 9.5c-.4-1-1.4-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.6 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1.2 0-2.2-.6-2.6-1.6M12 6.5v1.5M12 16v1.5",
+  credit: "M3 6h18v12H3zM3 10h18M6.5 14.5h4",
+  investments: "M3 17l5-5 4 3 8-8M15 7h5v5",
+  loans: "M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5",
+  car: "M5 16V11l2-5h10l2 5v5M5 16h14M5 16v2M19 16v2M5 11h14M8 13.5h.01M16 13.5h.01",
+  percent: "M19 5L5 19M7 5a2 2 0 1 0 0 4a2 2 0 1 0 0-4M17 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4",
+  repeat: "M4 11V9a3 3 0 0 1 3-3h12M16 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H5M8 21l-3-3 3-3",
+  gift: "M4 10h16v4H4zM5 14h14v7H5zM12 10v11M12 10c-2-4-6-4-6-1.5S10 10 12 10c2 0 6 1 6-1.5S14 6 12 10",
+  heart: "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z",
+  star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z",
+  alert: "M12 4L2.5 20h19zM12 10v4.5M12 17.2v.01",
+  chart: "M5 20V10M10 20V4M15 20v-7M20 20v-11",
+  trend: "M3 17l5-5 4 3 8-8M15 7h5v5",
+  check: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8 12.5l2.8 2.8L16.5 9.5",
+  circle: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18",
+  clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7.5V12l3 2",
+  transfer: "M4 8h14M15 5l3 3-3 3M20 16H6M9 13l-3 3 3 3",
+  chevron: "M6 9l6 6 6-6",
+  search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15.5 15.5L20 20",
+  signOut: "M14 4h5v16h-5M10 8l-4 4 4 4M6 12h11",
+};
+
+export function icon(name, className = "icon") {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", className);
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", paths[name] ?? paths.circle);
+  svg.append(path);
+  return svg;
+}
+
+/// A white icon on a rounded square of the given color (the app's IconBadge).
+export function badge(name, color, size = 28) {
+  return el("span", { className: "badge", style: `--badge: ${color}; --size: ${size}px` }, icon(name));
+}
+
+// MARK: Colors for each area and account type (the app's Feature and AccountGroup colors)
+
+export const colors = {
+  accent: "var(--accent)",
+  accounts: "var(--green)",
+  allTransactions: "var(--indigo)",
+  recurring: "var(--teal)",
+  events: "var(--pink)",
+  insights: "var(--indigo)",
+  alert: "var(--red)",
+  cash: "var(--green)",
+  credit: "var(--orange)",
+  investments: "var(--indigo)",
+  loans: "var(--brown)",
+};
+
+export const kindIcons = {
+  checking: "cash", savings: "savings", credit: "credit", investment: "investments",
+  mortgage: "loans", autoLoan: "car", loan: "percent",
+};
+
+/// A card with a badge, title, and optional action, tinted with its color (DashboardCard).
+export function card({ title, iconName, color, action, className = "" }, ...content) {
+  return el("section", { className: `card ${className}`.trim(), style: `--tint: ${color}` },
+    el("header", { className: "card-header" },
+      badge(iconName, color),
+      el("h3", {}, title),
+      action ? el("button", { type: "button", className: "link", onClick: action.onClick }, action.title) : null),
+    ...content);
+}
+
+/// A small labeled number (the app's StatTile).
+export function stat(label, cents) {
+  return el("div", { className: "stat" }, el("div", { className: "stat-label" }, label), amount(cents, "stat-value"));
+}

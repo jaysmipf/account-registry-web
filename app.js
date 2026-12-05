@@ -1,0 +1,327 @@
+// Account Registry on the web: a view-only look at the household's iCloud data. Sign in with the
+// Apple Account the app uses, and see the Dashboard and registers worked out the app's way.
+// Nothing is ever written to iCloud, and nothing is saved in the browser but display choices.
+
+import { config } from "./config.js";
+import { fetchSources } from "./cloud.js";
+import { buildHousehold, groups } from "./records.js";
+import { analyze } from "./calc.js";
+import { el, amount, icon, colors, kindIcons } from "./ui.js";
+import { dashboardPage } from "./dashboard.js";
+import { registerPage } from "./register.js";
+import { sampleSources } from "./sample.js";
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const isSample = params.has("sample");
+// "?env=dev" opens the development data (builds run from Bitrig) for testing.
+const environment = params.get("env") === "dev" ? "development" : config.environment;
+const apiToken = config.apiTokens[environment];
+
+const state = {
+  model: null,
+  isSignedIn: false,
+  /// Search, cleared filter, and rows shown, per register; kept while the page is open.
+  views: {},
+};
+
+// MARK: Display choices (the app's dashboard toggles), saved in this browser
+
+const prefsKey = "accountRegistryPrefs";
+const prefs = { balancesExpanded: false, hideZeroCards: true, ...JSON.parse(localStorage.getItem(prefsKey) ?? "{}") };
+function setPref(key, value) {
+  prefs[key] = value;
+  localStorage.setItem(prefsKey, JSON.stringify(prefs));
+  renderPage();
+}
+
+// MARK: iCloud
+
+let container = null;
+if (!isSample && apiToken && window.CloudKit) {
+  CloudKit.configure({
+    containers: [{
+      containerIdentifier: config.containerIdentifier,
+      apiTokenAuth: {
+        apiToken,
+        persist: true,
+        signInButton: { id: "apple-sign-in-button", theme: "black" },
+        signOutButton: { id: "apple-sign-out-button", theme: "white-with-outline" },
+      },
+      environment,
+    }],
+  });
+  container = CloudKit.getDefaultContainer();
+}
+
+async function start() {
+  if (isSample) return startSample();
+  if (!container) {
+    showSignInError(window.CloudKit
+      ? "This website isn't connected to iCloud yet. Add the web key to config.js."
+      : "Apple's sign-in didn't load. Check your connection and reload the page.");
+    $("sign-in").disabled = true;
+    return showSignedOut();
+  }
+  try {
+    const user = await container.setUpAuth();
+    if (user) signedIn(user); else signedOut();
+  } catch (error) {
+    showSignInError(signInErrorText(error));
+    signedOut();
+  }
+}
+
+function showSignedOut() {
+  $("signed-in").hidden = true;
+  $("signed-out").hidden = false;
+}
+
+function signedOut() {
+  state.isSignedIn = false;
+  showSignedOut();
+  container.whenUserSignsIn().then(signedIn).catch((error) => {
+    showSignInError(signInErrorText(error));
+    signedOut();
+  });
+}
+
+/// Presses CloudKit's own (hidden) sign-in or sign-out button, which opens Apple's window.
+/// CloudKit draws its button with fixed sizes that don't fit this page, so the page shows its own.
+function pressAppleButton(id) {
+  const button = document.querySelector(`#${id} > .apple-auth-button`);
+  if (button) button.click();
+  else showSignInError("Apple's sign-in isn't ready yet. Reload the page and try again.");
+}
+
+$("sign-in").addEventListener("click", () => pressAppleButton("apple-sign-in-button"));
+$("sign-out").addEventListener("click", signOut);
+
+function signOut() {
+  if (isSample) { location.href = location.pathname; return; }
+  pressAppleButton("apple-sign-out-button");
+}
+
+// The sign-in window doesn't always report back, so check again when the person returns.
+window.addEventListener("focus", async () => {
+  if (state.isSignedIn || !container) return;
+  try {
+    const user = await container.setUpAuth();
+    if (user) signedIn(user);
+  } catch { /* still signed out */ }
+});
+
+async function signedIn(user) {
+  if (state.isSignedIn) return;
+  state.isSignedIn = true;
+  $("sign-in-error").hidden = true;
+  $("signed-out").hidden = true;
+  $("signed-in").hidden = false;
+  showAccount(user.lookupInfo?.emailAddress
+    || [user.nameParts?.givenName, user.nameParts?.familyName].filter(Boolean).join(" "));
+  if (!user.lookupInfo?.emailAddress) lookUpEmail();
+  container.whenUserSignsOut().then(() => {
+    // Nothing stays behind for the next person on this computer.
+    state.model = null;
+    state.views = {};
+    $("page").replaceChildren();
+    $("account-list").replaceChildren();
+    showAccount("");
+    signedOut();
+  });
+  startIdleTimer();
+  await load();
+}
+
+function showAccount(text) {
+  const label = $("account-email");
+  label.textContent = text ? `Signed in as ${text}` : "";
+  label.title = text;
+  label.hidden = !text;
+}
+
+async function lookUpEmail() {
+  try {
+    const identity = await container.fetchCurrentUserIdentity?.();
+    const email = identity?.lookupInfo?.emailAddress;
+    if (email) showAccount(email);
+  } catch { /* the name stays */ }
+}
+
+function signInErrorText(error) {
+  const detail = error?.reason || error?.ckErrorCode || error?.message || "";
+  return `Sign in didn't finish${detail ? `: ${detail}` : ""}. Close the Apple window and try again.`;
+}
+
+function showSignInError(message) {
+  $("sign-in-error").textContent = message;
+  $("sign-in-error").hidden = false;
+}
+
+// MARK: Loading
+
+async function load() {
+  hideError();
+  setStatus("Loading from iCloud…");
+  $("page").replaceChildren(el("div", { className: "loading" }, el("div", { className: "spinner" }), "Loading your accounts from iCloud…"));
+  try {
+    const sources = await fetchSources(container, (count) => setStatus(`Loading… ${count.toLocaleString()} items`));
+    useSources(sources);
+    setStatus(`Updated ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
+  } catch (error) {
+    setStatus("");
+    $("page").replaceChildren();
+    showError("Couldn't load your data from iCloud", error);
+  }
+}
+
+function useSources(sources) {
+  const household = buildHousehold(sources);
+  state.model = household ? analyze(household) : null;
+  state.views = {};
+  render();
+}
+
+$("refresh").addEventListener("click", () => (isSample ? useSources(sampleSources()) : load()));
+
+function startSample() {
+  state.isSignedIn = true;
+  $("signed-out").hidden = true;
+  $("signed-in").hidden = false;
+  $("sample-banner").hidden = false;
+  showAccount("Sample Data");
+  useSources(sampleSources());
+  setStatus("Sample data");
+}
+
+// MARK: Pages
+
+/// The page from the address: #/dashboard, #/transactions, or #/account/<id>.
+function currentRoute() {
+  const [, page = "dashboard", id] = location.hash.split("/");
+  if (page === "account" && id) {
+    const account = state.model?.accounts.find((a) => a.id === decodeURIComponent(id));
+    if (account) return { key: `account:${account.id}`, title: account.title, account };
+  }
+  if (page === "transactions") return { key: "all", title: "All Transactions" };
+  return { key: "dashboard", title: "Dashboard" };
+}
+
+function go(hash) {
+  setMenuOpen(false);
+  if (location.hash === hash) return;
+  location.hash = hash;
+}
+
+const openAccount = (account) => go(`#/account/${encodeURIComponent(account.id)}`);
+
+window.addEventListener("hashchange", () => {
+  window.scrollTo(0, 0);
+  render();
+});
+
+function render() {
+  renderSidebar();
+  renderPage();
+}
+
+function renderPage(options = {}) {
+  const page = $("page");
+  if (!state.model) {
+    $("page-title").textContent = "Account Registry";
+    page.replaceChildren(el("section", { className: "card empty" },
+      el("h3", {}, "No household found"),
+      el("p", { className: "muted" }, "This Apple Account has no Account Registry data in iCloud yet. Turn on iCloud Sync in the app’s Settings, using the same Apple Account, then choose Refresh.")));
+    return;
+  }
+  const route = currentRoute();
+  $("page-title").textContent = route.title;
+  document.title = `${route.title} · Account Registry`;
+  for (const button of $("signed-in").querySelectorAll("[data-route]")) {
+    button.setAttribute("aria-current", button.dataset.route === route.key ? "page" : "false");
+  }
+  const scroll = window.scrollY;
+  const view = state.views[route.key] ??= {};
+  const setView = (changes, how = {}) => {
+    Object.assign(view, changes);
+    renderPage(how);
+  };
+  page.replaceChildren(route.key === "dashboard"
+    ? dashboardPage({ model: state.model, openAccount, prefs, setPref })
+    : registerPage({ model: state.model, account: route.account ?? null, view, setView }));
+  if (options.keepScroll) window.scrollTo(0, scroll);
+  if (options.keepFocus) {
+    const field = document.getElementById(options.keepFocus);
+    field?.focus();
+    field?.setSelectionRange?.(field.value.length, field.value.length);
+  }
+}
+
+function renderSidebar() {
+  const model = state.model;
+  $("household-name").textContent = model ? model.name : "";
+  $("household-name").hidden = !model;
+  const list = $("account-list");
+  list.replaceChildren();
+  if (!model) return;
+  const navButton = (route, label, iconName, color, trailing) => el("li", {}, el("button", {
+    type: "button", "data-route": route, onClick: () => go(route === "dashboard" ? "#/dashboard" : route === "all" ? "#/transactions" : `#/account/${encodeURIComponent(route.slice(8))}`),
+  }, el("span", { className: "nav-icon", style: `color: ${color}` }, icon(iconName)), el("span", { className: "nav-label" }, label), trailing));
+
+  list.append(navButton("dashboard", "Dashboard", "dashboard", colors.accent));
+  list.append(navButton("all", "All Transactions", "list", colors.allTransactions));
+  for (const group of groups) {
+    const accounts = model.openAccounts.filter((a) => groupKey(a) === group.key);
+    if (!accounts.length) continue;
+    list.append(el("li", { className: "section" }, group.title));
+    for (const account of accounts) {
+      list.append(navButton(`account:${account.id}`, account.title, kindIcons[account.kind], colors[group.key],
+        amount(model.balance(account).cleared, "nav-amount")));
+    }
+  }
+}
+
+const groupKey = (account) => ({ checking: "cash", savings: "cash", credit: "credit", investment: "investments" }[account.kind] ?? "loans");
+
+// MARK: Phone layout: the sidebar is a drawer
+
+function setMenuOpen(open) {
+  $("signed-in").classList.toggle("menu-open", open);
+  $("menu-button").setAttribute("aria-expanded", String(open));
+}
+$("menu-button").addEventListener("click", () => setMenuOpen(true));
+$("sidebar-close").addEventListener("click", () => setMenuOpen(false));
+$("sidebar-backdrop").addEventListener("click", () => setMenuOpen(false));
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") setMenuOpen(false); });
+
+// MARK: Signing out after a while with no activity, since the page shows finances
+
+let idleTimer = null;
+function startIdleTimer() {
+  const reset = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (state.isSignedIn) signOut(); }, config.idleSignOutMinutes * 60_000);
+  };
+  for (const name of ["pointerdown", "keydown", "scroll", "visibilitychange"]) {
+    window.addEventListener(name, reset, { passive: true });
+  }
+  reset();
+}
+
+// MARK: Status and errors
+
+function setStatus(text) { $("sync-status").textContent = text; }
+
+function showError(message, error) {
+  console.error(message, error);
+  const detail = error?.reason || error?.serverErrorCode || error?.ckErrorCode || error?.message || "";
+  $("error").textContent = detail ? `${message}: ${detail}` : message;
+  $("error").hidden = false;
+}
+
+function hideError() { $("error").hidden = true; }
+
+// Light and dark mode change the chart, so draw again.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.model) renderPage({ keepScroll: true }); });
+
+start();
