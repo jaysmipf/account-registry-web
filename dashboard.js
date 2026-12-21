@@ -11,7 +11,7 @@ export function dashboardPage({ model, openAccount, openPage, prefs, setPref }) 
   const lowCard = lows.length ? lowBalanceCard(lows, openAccount, () => openPage("forecast")) : null;
   return el("div", { className: "dashboard" },
     netWorthCard(model),
-    thisMonthCard(model),
+    thisMonthCard(model, openPage),
     balancesCard(model, openAccount, prefs, setPref),
     el("div", { className: "dashboard-columns" },
       upcomingCard(model, () => openPage("recurring")),
@@ -144,20 +144,20 @@ function smoothPath(pts) {
 
 // MARK: This month
 
-function thisMonthCard(model) {
+function thisMonthCard(model, openPage) {
   const month = thisMonth(model);
   const range = `${formatDate(month.start, { month: "short", day: "numeric" })} – ${formatDate(today(), { month: "short", day: "numeric" })}`;
   const left = month.expenseBudget - month.expenseActual;
   const progress = month.expenseBudget > 0 ? month.expenseActual / month.expenseBudget : 0;
   const percent = `${Math.round(progress * 100)}%`;
-  return card({ title: "This Month", iconName: "chart", color: colors.insights },
+  return card({ title: "This Month", iconName: "chart", color: colors.insights, action: { title: "Insights", onClick: () => openPage("insights") } },
     el("p", { className: "caption" }, `${range} · Cleared only`),
     el("div", { className: "stats" },
       stat("Cash In", month.cashIn),
       stat("Cash Out", -month.cashOut),
       stat("Net", month.net),
       stat(left >= 0 ? "Budget Left" : "Over Budget", left)),
-    month.expenseBudget > 0 ? el("div", { className: "budget-line" },
+    month.expenseBudget > 0 ? el("button", { type: "button", className: "budget-line plain-button", title: "Open Budget", onClick: () => openPage("budget") },
       el("div", { className: `budget-bar ${progress > 1 ? "over" : ""}`, role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(progress * 100), "aria-label": "Budget used" },
         el("span", { style: `width: ${Math.min(progress, 1) * 100}%` })),
       el("span", { className: `caption ${progress > 1 ? "negative" : ""}` }, `${percent} of ${money(month.expenseBudget)} budget`)) : null);

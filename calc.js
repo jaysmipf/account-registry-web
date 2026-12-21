@@ -479,6 +479,8 @@ export function insightsReport(model, filter) {
   };
 }
 
+export const compareGroups = compareNames;
+
 /// Category groups, A to Z, for the filters.
 export function categoryGroups(model) {
   return [...new Set(model.categories.map((c) => c.group).filter(Boolean))].sort(compareNames);
@@ -912,6 +914,42 @@ export function goalProgress(goal, day = today()) {
     if (shortfall > Math.max(Math.trunc(goal.targetCents / 20), 100)) { status = "behind"; behindCents = shortfall; } else status = "onTrack";
   }
   return { remainingCents, fraction, monthsLeft, monthlyNeededCents, expectedByNowCents, status, behindCents };
+}
+
+// MARK: Budget (BudgetReport)
+
+/// Budget versus actual for every category over a period. Actual is money spent (expenses) or
+/// received (income), as a positive number.
+export function budgetReport(model, periodKey, includePending) {
+  const interval = periodInterval(periodKey);
+  const months = monthsIn(interval);
+  const totals = new Map();
+  for (const row of activityRows(model, interval, includePending)) {
+    if (!row.category || row.isTransfer || !(includePending || row.isCleared)) continue;
+    totals.set(row.category, (totals.get(row.category) ?? 0) + row.amountCents);
+  }
+  const categories = [...model.categories].sort((a, b) => compareNames(a.group, b.group) || compareNames(a.name, b.name));
+  const expenses = [];
+  const income = [];
+  for (const category of categories) {
+    if (category.excludeFromBudget || category.kind === "other") continue;
+    const budgetCents = months.reduce((s, m) => s + (category.budgetAmounts.get(m) ?? category.monthlyBudgetCents), 0);
+    const signed = totals.get(category) ?? 0;
+    const actualCents = category.kind === "income" ? signed : -signed;
+    const line = {
+      category, budgetCents, actualCents,
+      remainingCents: budgetCents - actualCents,
+      progress: budgetCents > 0 ? actualCents / budgetCents : (actualCents > 0 ? 1 : 0),
+      hasActivity: actualCents !== 0 || budgetCents !== 0,
+    };
+    (category.kind === "income" ? income : expenses).push(line);
+  }
+  const sum = (lines, key) => lines.reduce((s, l) => s + l[key], 0);
+  return {
+    interval, expenses, income,
+    expenseBudget: sum(expenses, "budgetCents"), expenseActual: sum(expenses, "actualCents"),
+    incomeBudget: sum(income, "budgetCents"), incomeActual: sum(income, "actualCents"),
+  };
 }
 
 // MARK: Business expense (BusinessExpenseReport)

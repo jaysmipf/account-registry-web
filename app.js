@@ -17,6 +17,7 @@ import { liabilitiesPage, liabilityDetailPage, payoffPage } from "./liabilities.
 import { eventsPage } from "./events.js";
 import { goalsPage } from "./goals.js";
 import { businessPage } from "./business.js";
+import { budgetPage } from "./budget.js";
 import { sampleSources } from "./sample.js";
 
 const $ = (id) => document.getElementById(id);
@@ -224,6 +225,7 @@ function currentRoute() {
   if (page === "events") return { key: "events", title: "Upcoming Events" };
   if (page === "goals") return { key: "goals", title: "Savings Goals" };
   if (page === "business") return { key: "business", title: "Business Expense" };
+  if (page === "budget") return { key: "budget", title: "Budget" };
   if (page === "insights") return { key: "insights", title: "Insights" };
   if (page === "trends") return { key: "trends", title: "Trends" };
   return { key: "dashboard", title: "Dashboard" };
@@ -236,7 +238,7 @@ function go(hash) {
 }
 
 /// The addresses of the sidebar's pages.
-const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events", goals: "#/goals", business: "#/business" };
+const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events", goals: "#/goals", business: "#/business", budget: "#/budget" };
 
 const openAccount = (account) => go(`#/account/${encodeURIComponent(account.id)}`);
 
@@ -279,6 +281,7 @@ function renderPage(options = {}) {
     events: () => eventsPage({ model, view, setView }),
     goals: () => goalsPage({ model, view, setView }),
     business: () => businessPage({ model, view, setView }),
+    budget: () => budgetPage({ model, prefs, setPref }),
     insights: () => insightsPage({ model, view, setView, prefs, setPref }),
     trends: () => trendsPage({ model, view, setView, prefs, setPref }),
     liabilities: () => liabilitiesPage({ model, prefs, setPref, go }),

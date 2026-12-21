@@ -39,7 +39,14 @@ build step: edit the files and push.
 7. **Done: Business Expense.** The home-office share of the shared bills plus business expenses
    and income for a tax year: the summary, the month table with a column per bill (cards on
    narrow screens), and Export CSV. Settings are set in the app (no PDF export on the web yet).
-8. **Next: Budget.**
+8. **Done: Budget.** Budget versus actual by category for any period, cleared only or with
+   pending, filtered to all categories, those with a budget or activity, or those over budget:
+   the summary with a gauge, then a card per group (A to Z) and income last. The Dashboard's
+   This Month card links to Insights and its budget bar to Budget.
+
+Every screen a viewer needs from the app is now on the website. Not here yet: a category's
+month-by-month history (Budget › category in the app), the Business Expense PDF, and anything
+that changes data (that's the read/write step below).
 9. **Later: read/write**, starting with adding a transaction. Records must be written the way
    Core Data's iCloud sync expects (every `CD_` field, `CD_entityName`), so this waits until
    the view-only site has been reliable for a while.
@@ -68,7 +75,7 @@ build step: edit the files and push.
   recurring items, and events; picks the household like the app (shared first).
 - `calc.js`: the app's calculations, each naming the Swift type it copies. **When a rule
   changes in the app, change it here too.**
-- `dashboard.js`, `register.js`, `recurring.js`, `forecast.js`, `insights.js`, `trends.js`, `liabilities.js`, `events.js`, `goals.js`, `business.js`: the pages.
+- `dashboard.js`, `register.js`, `recurring.js`, `forecast.js`, `insights.js`, `trends.js`, `liabilities.js`, `events.js`, `goals.js`, `business.js`, `budget.js`: the pages.
 - `ui.js`: elements, amounts, line icons standing in for SF Symbols, cards.
 - `dates.js`: day-based dates (the app's `DayDate`).
 - `sample.js`: made-up records for `?sample`.

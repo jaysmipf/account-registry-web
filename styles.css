@@ -203,6 +203,7 @@ main { padding: 24px 32px 48px; min-width: 0; max-width: 1200px; width: 100%; }
 .stat-label { font-size: 0.8rem; color: var(--muted); }
 .stat-value { font-size: 1.15rem; font-weight: 600; }
 .budget-line { display: flex; align-items: center; gap: 10px; }
+.plain-button { background: none; color: inherit; padding: 0; width: 100%; text-align: left; font: inherit; }
 .budget-bar { flex: 1; height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; }
 .budget-bar span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
 .budget-bar.over span { background: var(--negative); }
@@ -499,6 +500,30 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .business-table tfoot th { background: none; border-top: 1px solid var(--border); padding-top: 10px; font-variant-numeric: tabular-nums; }
 .rule { border-top: 0.5px solid var(--border); }
 .strong { font-weight: 600; }
+
+/* Budget */
+.budget-head { display: flex; align-items: center; gap: 18px; }
+.budget-head .item-text { gap: 4px; align-items: flex-start; }
+.gauge-wrap { position: relative; width: 76px; height: 76px; flex: none; display: grid; place-items: center; }
+.gauge-wrap strong { position: absolute; font-size: 1rem; font-variant-numeric: tabular-nums; }
+.budget-gauge { width: 76px; height: 76px; transform: rotate(-90deg); }
+.budget-gauge circle { fill: none; stroke-width: 7; stroke-linecap: round; }
+.budget-gauge .track { stroke: var(--fill); }
+.budget-gauge .fill { stroke: var(--accent); }
+.budget-gauge .fill.over { stroke: var(--negative); }
+.budget-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+.budget-stats strong { font-size: 1.05rem; }
+.budget-columns { columns: 3 380px; column-gap: 16px; }
+.budget-columns > .card { break-inside: avoid; margin-bottom: 16px; }
+.budget-group { gap: 0; padding: 14px; }
+.budget-group .card-header { padding-bottom: 10px; }
+.budget-row { border-top: 0.5px solid var(--border); padding: 8px 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.92rem; }
+.budget-row .medium { font-weight: 500; }
+.budget-bar.near span { background: var(--orange); }
+.budget-bar.over span { background: var(--negative); }
+.budget-bar.income span { background: var(--positive); }
+.budget-status { min-width: 90px; text-align: right; }
+.budget-status.over { color: var(--negative); font-weight: 600; }
 
 /* Phone and narrow windows: the sidebar becomes a drawer, and registers move details under the name */
 @media (max-width: 760px) {

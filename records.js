@@ -93,6 +93,7 @@ function household(byType, ledgerRecord, isShared) {
       kind: text(record, "kindRaw") || "expense",
       monthlyBudgetCents: number(record, "monthlyBudgetCents"),
       excludeFromBudget: bool(record, "excludeFromBudget"),
+      isHidden: bool(record, "isHidden"),
       budgetAmounts: new Map(),
     });
   }
