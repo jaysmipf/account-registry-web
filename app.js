@@ -13,6 +13,7 @@ import { recurringPage } from "./recurring.js";
 import { forecastPage } from "./forecast.js";
 import { insightsPage } from "./insights.js";
 import { trendsPage } from "./trends.js";
+import { liabilitiesPage, liabilityDetailPage, payoffPage } from "./liabilities.js";
 import { sampleSources } from "./sample.js";
 
 const $ = (id) => document.getElementById(id);
@@ -207,6 +208,12 @@ function currentRoute() {
     const account = state.model?.accounts.find((a) => a.id === decodeURIComponent(id));
     if (account) return { key: `account:${account.id}`, title: account.title, account };
   }
+  if (page === "liability" && id) {
+    const account = state.model?.accounts.find((a) => a.id === decodeURIComponent(id));
+    if (account) return { key: `liability:${account.id}`, nav: "liabilities", title: account.title, account };
+  }
+  if (page === "liabilities") return { key: "liabilities", title: "Liabilities" };
+  if (page === "payoff") return { key: "payoff", nav: "liabilities", title: "Payoff Plan" };
   if (page === "transactions") return { key: "all", title: "All Transactions" };
   if (page === "recurring") return { key: "recurring", title: "Recurring" };
   if (page === "forecast") return { key: "forecast", title: "Balance Forecast" };
@@ -222,7 +229,7 @@ function go(hash) {
 }
 
 /// The addresses of the sidebar's pages.
-const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends" };
+const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities" };
 
 const openAccount = (account) => go(`#/account/${encodeURIComponent(account.id)}`);
 
@@ -249,7 +256,7 @@ function renderPage(options = {}) {
   $("page-title").textContent = route.title;
   document.title = `${route.title} · Account Registry`;
   for (const button of $("signed-in").querySelectorAll("[data-route]")) {
-    button.setAttribute("aria-current", button.dataset.route === route.key ? "page" : "false");
+    button.setAttribute("aria-current", button.dataset.route === (route.nav ?? route.key) ? "page" : "false");
   }
   const scroll = window.scrollY;
   const view = state.views[route.key] ??= {};
@@ -264,7 +271,10 @@ function renderPage(options = {}) {
     forecast: () => forecastPage({ model, prefs, setPref }),
     insights: () => insightsPage({ model, view, setView, prefs, setPref }),
     trends: () => trendsPage({ model, view, setView, prefs, setPref }),
+    liabilities: () => liabilitiesPage({ model, prefs, setPref, go }),
+    payoff: () => payoffPage({ model, prefs, setPref, go }),
   };
+  if (route.key.startsWith("liability:")) pages[route.key] = () => liabilityDetailPage({ model, account: route.account, prefs, go });
   page.replaceChildren((pages[route.key] ?? (() => registerPage({ model, account: route.account ?? null, view, setView })))());
   if (options.keepScroll) window.scrollTo(0, scroll);
   if (options.keepFocus) {
@@ -287,6 +297,7 @@ function renderSidebar() {
 
   list.append(navButton("dashboard", "Dashboard", "dashboard", colors.accent));
   list.append(navButton("all", "All Transactions", "list", colors.allTransactions));
+  list.append(navButton("liabilities", "Liabilities", "credit", colors.liabilities));
   list.append(navButton("recurring", "Recurring", "repeat", colors.recurring));
   list.append(navButton("forecast", "Balance Forecast", "trend", colors.forecast));
   list.append(navButton("insights", "Insights", "chart", colors.insights));

@@ -20,11 +20,11 @@ export function sampleSources() {
   const account = (name, kind, extra = {}) => add("Account", { ledger, name, kindRaw: kind, ownershipRaw: "personal", ...extra });
   const checking = account("Joint::Checking", "checking", { institution: "Riverbend Bank", ownershipRaw: "joint" });
   const savings = account("Joint::Savings", "savings", { institution: "Riverbend Bank", ownershipRaw: "joint" });
-  const visa = account("Everyday Visa", "credit", { institution: "Summit Card" });
-  const rewards = account("Rewards Card", "credit", { institution: "Lakeside Credit" });
-  account("Store Card", "credit", { institution: "Maple Store" });
+  const visa = account("Everyday Visa", "credit", { institution: "Summit Card", creditLimitCents: 8_000_00, apr: 0.2299, paymentMethodRaw: "payInFull" });
+  const rewards = account("Rewards Card", "credit", { institution: "Lakeside Credit", creditLimitCents: 5_000_00, apr: 0.2499, paymentMethodRaw: "percent3" });
+  account("Store Card", "credit", { institution: "Maple Store", creditLimitCents: 1_500_00, apr: 0.2899, paymentMethodRaw: "fixedPayment", fixedPaymentCents: 50_00 });
   const retirement = account("Retirement 401(k)", "investment", { isManual: 1, classRaw: "asset" });
-  const mortgage = account("Home Mortgage", "mortgage", { isManual: 1, classRaw: "liability", ownershipRaw: "joint" });
+  const mortgage = account("Home Mortgage", "mortgage", { isManual: 1, classRaw: "liability", ownershipRaw: "joint", apr: 0.0625, paymentMethodRaw: "fixedPayment", fixedPaymentCents: 1_850_00, monthlyEscrowCents: 450_00 });
 
   const category = (group, name, kind, budget = 0, excludeFromBudget = 0) =>
     add("BudgetCategory", { ledger, group, name, kindRaw: kind, monthlyBudgetCents: budget, excludeFromBudget });

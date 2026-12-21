@@ -419,6 +419,39 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .month-row { display: grid; grid-template-columns: 1fr auto 80px; gap: 10px; padding: 9px 0; border-bottom: 0.5px solid var(--border); font-size: 0.9rem; }
 .month-change { text-align: right; font-size: 0.8rem; align-self: center; font-variant-numeric: tabular-nums; }
 
+/* Liabilities and Payoff Plan */
+.toolbar-end { margin-left: auto; }
+.stat-value.warn { color: var(--orange); }
+.liabilities-table td { vertical-align: middle; }
+.liabilities-table tr.clickable { cursor: pointer; }
+.liabilities-table tr.clickable:hover td { background: var(--fill); }
+.liabilities-table .caption { display: block; }
+.name-cell { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.name-cell.strong { font-weight: 600; }
+.narrow-list { display: none; flex-direction: column; gap: 10px; }
+@media (max-width: 1160px) { .wide-table { display: none; } .narrow-list { display: flex; } }
+.liability-row { text-align: left; color: var(--text); cursor: pointer; width: 100%; font: inherit; }
+.liability-row:hover { filter: brightness(0.98); }
+.detail-grid { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 0.88rem; }
+.narrow-page { max-width: 720px; }
+.back { align-self: flex-start; font-size: 0.95rem; }
+.section-title { font-size: 1rem; padding: 0 4px; }
+.option-row { align-items: flex-start; }
+.option-mark { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--muted); display: grid; place-items: center; font-size: 0.75rem; font-weight: 700; flex: none; color: white; margin-top: 2px; }
+.option-row.chosen .option-mark { background: var(--accent); border-color: var(--accent); }
+.option-lines { display: grid; grid-template-columns: max-content max-content max-content; gap: 3px 12px; font-size: 0.86rem; margin-top: 4px; }
+.option-lines .span-two { grid-column: span 2; }
+.headline { font-size: 1.2rem; }
+.comparison { font-size: 0.9rem; }
+.owed-chart .owed-line { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.owed-chart .owed-fill { fill: color-mix(in srgb, var(--accent) 18%, transparent); }
+.owed-chart .baseline { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 3; }
+.owed-chart .owed-dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.legend-line { width: 16px; height: 0; border-top: 2px solid var(--accent); }
+.legend-line.dashed { border-top: 2px dashed var(--muted); }
+.order-number { width: 22px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; align-self: flex-start; padding-top: 1px; }
+.payoff-order .list-row + .list-row { border-top: 0.5px solid var(--border); }
+
 /* Phone and narrow windows: the sidebar becomes a drawer, and registers move details under the name */
 @media (max-width: 760px) {
   .layout { grid-template-columns: minmax(0, 1fr); }

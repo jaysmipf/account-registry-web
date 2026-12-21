@@ -66,6 +66,11 @@ function household(byType, ledgerRecord, isShared) {
       isManual: bool(record, "isManual"),
       isClosed: bool(record, "isClosed"),
       isHiddenFromDashboard: bool(record, "isHiddenFromDashboard"),
+      creditLimitCents: number(record, "creditLimitCents"),
+      apr: number(record, "apr"),
+      paymentMethod: paymentMethods[text(record, "paymentMethodRaw")] ? text(record, "paymentMethodRaw") : "payInFull",
+      fixedPaymentCents: number(record, "fixedPaymentCents"),
+      monthlyEscrowCents: number(record, "monthlyEscrowCents"),
       snapshots: [],
     });
   }
@@ -229,6 +234,11 @@ export const groups = [
 
 export const frequencies = {
   weekly: "Weekly", biweekly: "Every 2 Weeks", monthly: "Monthly", quarterly: "Quarterly", annual: "Annually",
+};
+
+/// The payoff methods the sheet compares for each debt (the app's PaymentMethod), in its order.
+export const paymentMethods = {
+  payInFull: "Pay in Full", fixedPayment: "Fixed Payment", percent3: "3% Payment", sixEqual: "6 Equal Payments", twelveEqual: "12 Equal Payments",
 };
 
 export const perYear = { weekly: 52, biweekly: 26, monthly: 12, quarterly: 4, annual: 1 };

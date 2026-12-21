@@ -25,9 +25,14 @@ build step: edit the files and push.
    period before, top vendors and categories, income, and the Cash Out and Cash In tables.
    Trends for all spending, a vendor, or a category group over 12, 24, or 36 months, with the
    average, trend line, highest and lowest months, and each month's change.
-4. **Next screens, one at a time:** Liabilities and Payoff Plan, Savings Goals, Upcoming Events,
-   Business Expense, and Budget last.
-5. **Later: read/write**, starting with adding a transaction. Records must be written the way
+4. **Done: Liabilities and Payoff Plan.** Every card and loan with usage, APR, interest and
+   escrow, payment, typical spending, the balance after a payment, and payoff (a table on wide
+   screens, cards on narrow ones), with the 3/6/9/12-month spending average and Hide $0 Cards.
+   Each debt's payment methods compared (view only: the method is chosen in the app). The
+   Payoff Plan with Avalanche or Snowball, an extra amount, and Include Mortgage.
+5. **Next screens, one at a time:** Savings Goals, Upcoming Events, Business Expense, and Budget
+   last.
+6. **Later: read/write**, starting with adding a transaction. Records must be written the way
    Core Data's iCloud sync expects (every `CD_` field, `CD_entityName`), so this waits until
    the view-only site has been reliable for a while.
 
@@ -55,7 +60,7 @@ build step: edit the files and push.
   recurring items, and events; picks the household like the app (shared first).
 - `calc.js`: the app's calculations, each naming the Swift type it copies. **When a rule
   changes in the app, change it here too.**
-- `dashboard.js`, `register.js`, `recurring.js`, `forecast.js`, `insights.js`, `trends.js`: the pages.
+- `dashboard.js`, `register.js`, `recurring.js`, `forecast.js`, `insights.js`, `trends.js`, `liabilities.js`: the pages.
 - `ui.js`: elements, amounts, line icons standing in for SF Symbols, cards.
 - `dates.js`: day-based dates (the app's `DayDate`).
 - `sample.js`: made-up records for `?sample`.

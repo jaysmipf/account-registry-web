@@ -685,6 +685,192 @@ export function lastScheduledDate(item) {
   return noon(y, m - 1, d);
 }
 
+// MARK: Liabilities (LiabilityMetrics, LedgerStore.liabilityMetrics)
+
+/// Swift's .rounded(): halves round away from zero.
+const round = (value) => Math.sign(value) * Math.round(Math.abs(value));
+const addMonthsToToday = (months) => addMonths(today(), months);
+
+/// Average purchases per month on a card over the last `months` full months.
+function averageMonthlySpend(model, account, months) {
+  const thisMonth = startOfMonth(new Date());
+  const start = addMonths(thisMonth, -months);
+  let total = 0;
+  for (const t of model.transactions) {
+    if (t.account === account && t.amountCents < 0 && t.date >= start && t.date < thisMonth && !t.peer) total += t.amountCents;
+  }
+  return Math.trunc(-total / months);
+}
+
+/// Estimates for one credit card or loan, following the sheet's Liabilities tab.
+export function liabilityMetrics(model, account, spendMonths) {
+  const m = {
+    // Statements (and the sheet) use the last posted or entered balance.
+    balanceCents: model.balance(account).cleared,
+    creditLimitCents: account.creditLimitCents,
+    apr: account.apr,
+    paymentMethod: account.paymentMethod,
+    fixedPaymentCents: account.fixedPaymentCents,
+    escrowCents: account.monthlyEscrowCents,
+    monthlySpendCents: account.kind === "credit" ? averageMonthlySpend(model, account, spendMonths) : 0,
+  };
+  m.owed = Math.max(0, -m.balanceCents);
+  m.usage = m.creditLimitCents > 0 ? m.owed / m.creditLimitCents : null;
+  // Interest for a 30-day cycle at the daily periodic rate, as the sheet calculates it.
+  m.monthlyInterestCents = round((m.owed * m.apr) / 365 * 30);
+  m.monthlyCostCents = m.monthlyInterestCents + m.escrowCents;
+  m.payment = (method) => {
+    switch (method) {
+      case "payInFull": return m.owed;
+      case "fixedPayment": return Math.min(m.fixedPaymentCents, m.owed + m.monthlyCostCents);
+      case "percent3": return round(m.owed * 0.03);
+      case "sixEqual": return round(m.owed / 6);
+      default: return round(m.owed / 12);
+    }
+  };
+  m.balanceAfter = (method) => m.balanceCents + m.payment(method) - (method === "payInFull" ? m.escrowCents : m.monthlyCostCents) - m.monthlySpendCents;
+  m.option = (method) => {
+    const after = m.balanceAfter(method);
+    return { method, paymentCents: m.payment(method), balanceAfterCents: after, changeCents: after - m.balanceCents, payoff: simulatePayoff(m, method) };
+  };
+  // The methods worth comparing: fixed only when a fixed amount is set.
+  m.options = () => ["payInFull", "fixedPayment", "percent3", "sixEqual", "twelveEqual"]
+    .filter((method) => method !== "fixedPayment" || m.fixedPaymentCents > 0).map(m.option);
+  m.estimatedPaymentCents = m.payment(m.paymentMethod);
+  m.balanceAfterPaymentCents = m.balanceAfter(m.paymentMethod);
+  m.changeCents = m.balanceAfterPaymentCents - m.balanceCents;
+  m.chosenOption = m.option(m.paymentMethod);
+  return m;
+}
+
+/// Month by month: interest accrues, typical spending adds to the balance, and the payment
+/// covers escrow first, then interest and principal. { kind: "paidOff" | "revolving" | "never" }
+/// or { kind: "months", months, interestCents, date }.
+function simulatePayoff(m, method) {
+  if (method === "payInFull") return { kind: m.owed === 0 && m.monthlySpendCents === 0 ? "paidOff" : "revolving" };
+  if (m.owed <= 0) return { kind: "paidOff" };
+  const monthlyRate = m.apr / 12;
+  const level = method === "fixedPayment" ? m.fixedPaymentCents : method === "sixEqual" ? m.owed / 6 : method === "twelveEqual" ? m.owed / 12 : 0;
+  let balance = m.owed;
+  let interestPaid = 0;
+  for (let month = 1; month <= 600; month++) {
+    const interest = balance * monthlyRate;
+    interestPaid += interest;
+    balance += interest + m.monthlySpendCents;
+    // A 3% minimum shrinks with the balance; cards set a floor of about $25.
+    const payment = method === "percent3" ? Math.max(balance * 0.03, Math.min(2_500, balance)) : level;
+    const towardBalance = payment - m.escrowCents;
+    if (!(towardBalance > interest + m.monthlySpendCents || towardBalance >= balance)) return { kind: "never" };
+    balance -= Math.min(towardBalance, balance);
+    if (balance < 1) return { kind: "months", months: month, interestCents: round(interestPaid), date: addMonthsToToday(month) };
+  }
+  return { kind: "never" };
+}
+
+// MARK: Payoff plan (DebtPayoffPlan)
+
+export const payoffStrategies = {
+  avalanche: { title: "Avalanche", explanation: "Highest interest rate first. Pays the least interest overall." },
+  snowball: { title: "Snowball", explanation: "Smallest balance first. Clears whole debts sooner, for quick wins." },
+};
+
+/// Every debt keeps its current payment, the extra goes to one debt at a time, and a paid-off
+/// debt's payment rolls into the next. Assumes no new charges; cards paid in full are left out.
+export function payoffPlan(model, { strategy, extraCents, includesMortgage, spendMonths }) {
+  const debts = model.openAccounts.filter((a) => a.accountClass === "liability").flatMap((account) => {
+    const metrics = liabilityMetrics(model, account, spendMonths);
+    if (metrics.owed <= 0 || metrics.paymentMethod === "payInFull") return [];
+    const isMortgage = account.kind === "mortgage";
+    if (!includesMortgage && isMortgage) return [];
+    return [{
+      id: account.id, name: account.title, owedCents: metrics.owed, apr: metrics.apr,
+      paymentCents: metrics.estimatedPaymentCents, escrowCents: metrics.escrowCents,
+      isPercentMinimum: metrics.paymentMethod === "percent3", isMortgage,
+    }];
+  });
+  const other = strategy === "avalanche" ? "snowball" : "avalanche";
+  return {
+    debts,
+    strategy,
+    extraCents,
+    monthlyBudgetCents: debts.reduce((s, d) => s + d.paymentCents, 0) + extraCents,
+    plan: simulateDebts(debts, strategy, extraCents, true),
+    alternative: simulateDebts(debts, other, extraCents, true),
+    currentPaymentsOnly: simulateDebts(debts, strategy, 0, false),
+  };
+}
+
+function simulateDebts(debts, strategy, extraCents, rollsOver, maxMonths = 600) {
+  const compare = (a, b) => {
+    const [x, y] = [debts[a], debts[b]];
+    if (strategy === "avalanche") return x.apr !== y.apr ? y.apr - x.apr : x.owedCents - y.owedCents;
+    return x.owedCents !== y.owedCents ? x.owedCents - y.owedCents : y.apr - x.apr;
+  };
+  const order = debts.map((_, i) => i).sort(compare);
+  const balance = debts.map((d) => d.owedCents);
+  const interest = debts.map(() => 0);
+  const paidOffMonth = debts.map(() => null);
+  const budget = debts.reduce((s, d) => s + d.paymentCents, 0) + extraCents;
+  const balances = [Math.trunc(balance.reduce((s, b) => s + b, 0))];
+  let finishedMonth = null;
+
+  for (let month = 1; month <= maxMonths; month++) {
+    let available = rollsOver ? budget : 0;
+    debts.forEach((d, i) => {
+      if (balance[i] > 0) {
+        const charge = (balance[i] * d.apr) / 12;
+        balance[i] += charge;
+        interest[i] += charge;
+      }
+    });
+    // Each debt's own payment, after escrow.
+    debts.forEach((d, i) => {
+      const base = d.isPercentMinimum ? Math.max(balance[i] * 0.03, Math.min(2_500, balance[i])) : d.paymentCents;
+      if (balance[i] <= 0) return;
+      const paid = Math.min(Math.max(base - d.escrowCents, 0), balance[i]);
+      balance[i] -= paid;
+      if (rollsOver) available -= paid + d.escrowCents;
+    });
+    // The rest of the budget goes to the strategy's next debt, then the one after.
+    if (rollsOver) {
+      // Escrow keeps being paid on a finished mortgage's house, so it isn't freed up.
+      debts.forEach((d, i) => { if (balance[i] <= 0 && paidOffMonth[i] != null) available -= d.escrowCents; });
+      for (const i of order) {
+        if (!(available > 0.5 && balance[i] > 0)) continue;
+        const paid = Math.min(available, balance[i]);
+        balance[i] -= paid;
+        available -= paid;
+      }
+    }
+    debts.forEach((_, i) => {
+      if (balance[i] < 1 && paidOffMonth[i] == null) { balance[i] = 0; paidOffMonth[i] = month; }
+    });
+    balances.push(Math.trunc(balance.reduce((s, b) => s + b, 0)));
+    if (balance.every((b) => b <= 0)) { finishedMonth = month; break; }
+  }
+  const results = debts.map((debt, i) => ({
+    debt, months: paidOffMonth[i], interestCents: round(interest[i]),
+    payoffDate: paidOffMonth[i] == null ? null : addMonthsToToday(paidOffMonth[i]),
+  })).sort((a, b) => ((a.months ?? Infinity) - (b.months ?? Infinity)) || (a.debt.name < b.debt.name ? -1 : a.debt.name > b.debt.name ? 1 : 0));
+  return {
+    results,
+    totalInterestCents: round(interest.reduce((s, v) => s + v, 0)),
+    months: finishedMonth,
+    debtFreeDate: finishedMonth == null ? null : addMonthsToToday(finishedMonth),
+    balances,
+  };
+}
+
+/// "2 years, 3 months".
+export function duration(months) {
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  const parts = [];
+  if (years > 0) parts.push(years === 1 ? "1 year" : `${years} years`);
+  if (rest > 0 || years === 0) parts.push(rest === 1 ? "1 month" : `${rest} months`);
+  return parts.join(", ");
+}
+
 // MARK: Events (EventCountdown, NotificationScheduler.nextOccurrence)
 
 export function eventCountdowns(model) {

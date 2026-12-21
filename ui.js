@@ -102,6 +102,7 @@ export const colors = {
   accent: "var(--accent)",
   accounts: "var(--green)",
   allTransactions: "var(--indigo)",
+  liabilities: "var(--orange)",
   recurring: "var(--teal)",
   forecast: "var(--blue)",
   events: "var(--pink)",
