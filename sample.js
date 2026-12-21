@@ -36,6 +36,9 @@ export function sampleSources() {
   const streaming = category("Entertainment", "Streaming", "expense", 45_00);
   const salary = category("Income", "Salary", "income", 6_400_00);
   const cardPayment = category("Transfers", "Card Payment", "other", 0, 1);
+  const businessExpense = category("Business", "Expense", "expense");
+  const businessIncome = category("Business", "Income", "income");
+  add("BusinessSetting", { ledger, year: today().getFullYear(), homeOfficePercent: 0.12, payees: "City Power & Water\nLakeview Mortgage" });
 
   let createdAt = new Date(2025, 0, 1).getTime();
   const transaction = (accountName, date, payee, cents, categoryName, extra = {}) => add("LedgerTransaction", {
@@ -60,6 +63,8 @@ export function sampleSources() {
     for (const [d, place, cents] of [[8, "Taco Garden", 38_50], [15, "Noodle House", 54_20], [27, "Pizza Oven", 41_10]]) {
       if (inPast(d)) transaction(rewards, day(d), place, -vary(cents, m * d, 9_00), dining, { typeRaw: "credit" });
     }
+    if (inPast(16) && m % 2 === 0) transaction(visa, day(16), "Office Supply Co", -vary(64_00, m, 20_00), businessExpense, { typeRaw: "credit" });
+    if (inPast(28) && m % 3 === 0) transaction(checking, day(28), "Design Client", vary(950_00, m, 200_00), businessIncome);
     if (inPast(14)) transaction(visa, day(14), "QuickFuel", -vary(58_00, m, 12_00), gas, { typeRaw: "credit" });
     if (inPast(9)) transaction(rewards, day(9), "StreamBox", -15_99, streaming, { typeRaw: "credit" });
     if (inPast(22)) {

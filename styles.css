@@ -487,6 +487,19 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .align-end { text-align: right; }
 .archived-toggle { align-self: flex-start; }
 
+/* Business Expense */
+.scroll-x { overflow-x: auto; }
+.business-card { padding: 12px; }
+.business-table { table-layout: auto; min-width: 100%; }
+.business-table th { background: color-mix(in srgb, var(--brown) 12%, var(--card)); color: var(--text); padding: 8px; white-space: normal; vertical-align: bottom; min-width: 96px; }
+.business-table thead th:first-child { border-radius: var(--corner-small) 0 0 var(--corner-small); }
+.business-table thead th:last-child { border-radius: 0 var(--corner-small) var(--corner-small) 0; }
+.business-table td { white-space: nowrap; }
+.business-table td.medium { font-weight: 600; }
+.business-table tfoot th { background: none; border-top: 1px solid var(--border); padding-top: 10px; font-variant-numeric: tabular-nums; }
+.rule { border-top: 0.5px solid var(--border); }
+.strong { font-weight: 600; }
+
 /* Phone and narrow windows: the sidebar becomes a drawer, and registers move details under the name */
 @media (max-width: 760px) {
   .layout { grid-template-columns: minmax(0, 1fr); }

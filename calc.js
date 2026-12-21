@@ -914,6 +914,71 @@ export function goalProgress(goal, day = today()) {
   return { remainingCents, fraction, monthsLeft, monthlyNeededCents, expectedByNowCents, status, behindCents };
 }
 
+// MARK: Business expense (BusinessExpenseReport)
+
+/// The setting for a year, or the most recent earlier year's as a starting point.
+function businessSetting(model, year) {
+  return model.businessSettings.find((s) => s.year === year)
+    ?? model.businessSettings.filter((s) => s.year < year).sort((a, b) => b.year - a.year)[0] ?? null;
+}
+
+/// A home-office share of household bills plus business expenses and income, month by month.
+export function businessReport(model, year) {
+  const setting = businessSetting(model, year);
+  const payees = setting?.payees ?? [];
+  const percent = setting?.homeOfficePercent ?? 0;
+  const lowerPayees = new Map(payees.map((p) => [p.toLowerCase(), p]));
+  const start = new Date(year, 0, 1);
+  const months = Array.from({ length: 12 }, (_, i) => ({ date: new Date(year, i, 1), bills: new Map(), businessExpenseCents: 0, businessIncomeCents: 0 }));
+  for (const row of activityRows(model, { start, end: new Date(year + 1, 0, 1) }, false)) {
+    const month = months[row.date.getMonth()];
+    const payee = lowerPayees.get(row.payee.toLowerCase());
+    if (payee && row.amountCents < 0) month.bills.set(payee, (month.bills.get(payee) ?? 0) - row.amountCents);
+    if (row.categoryName === "Business::Expense") month.businessExpenseCents -= row.amountCents;
+    if (row.categoryName === "Business::Income") month.businessIncomeCents += row.amountCents;
+  }
+  let running = 0;
+  for (const month of months) {
+    month.billsTotalCents = [...month.bills.values()].reduce((s, c) => s + c, 0);
+    month.homeOfficeCents = round(month.billsTotalCents * percent);
+    month.totalExpensesCents = month.homeOfficeCents + month.businessExpenseCents;
+    month.netCents = month.businessIncomeCents - month.totalExpensesCents;
+    running += month.netCents;
+    month.runningTotalCents = running;
+  }
+  const sum = (key) => months.reduce((s, m) => s + m[key], 0);
+  const businessIncomeCents = sum("businessIncomeCents");
+  const totalExpensesCents = sum("totalExpensesCents");
+  return {
+    year, payees, homeOfficePercent: percent, months,
+    billsTotalCents: sum("billsTotalCents"), homeOfficeCents: sum("homeOfficeCents"),
+    businessExpenseCents: sum("businessExpenseCents"), totalExpensesCents, businessIncomeCents,
+    netCents: businessIncomeCents - totalExpensesCents,
+  };
+}
+
+/// The report as CSV, like the app's export.
+export function businessCSV(report) {
+  const escape = (v) => (/[",\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
+  const amountText = (cents) => (cents / 100).toFixed(2);
+  const lines = [["Month", ...report.payees, "Bills Total", "Home Office %", "Home Office", "Business::Expense", "Total Expenses", "Business::Income", "Monthly Total", "Running Total"]];
+  for (const m of report.months) {
+    lines.push([
+      m.date.toLocaleDateString("en-US", { month: "long", year: "numeric" }),
+      ...report.payees.map((p) => amountText(m.bills.get(p) ?? 0)),
+      amountText(m.billsTotalCents), `${(report.homeOfficePercent * 100).toFixed(4)}%`, amountText(m.homeOfficeCents),
+      amountText(m.businessExpenseCents), amountText(m.totalExpensesCents), amountText(m.businessIncomeCents),
+      amountText(m.netCents), amountText(m.runningTotalCents),
+    ]);
+  }
+  lines.push([
+    `Total ${report.year}`, ...report.payees.map((p) => amountText(report.months.reduce((s, m) => s + (m.bills.get(p) ?? 0), 0))),
+    amountText(report.billsTotalCents), "", amountText(report.homeOfficeCents), amountText(report.businessExpenseCents),
+    amountText(report.totalExpensesCents), amountText(report.businessIncomeCents), amountText(report.netCents), "",
+  ]);
+  return lines.map((cells) => cells.map(escape).join(",")).join("\n") + "\n";
+}
+
 // MARK: Events (EventCountdown, NotificationScheduler.nextOccurrence)
 
 export function eventCountdowns(model) {

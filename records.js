@@ -186,6 +186,13 @@ function household(byType, ledgerRecord, isShared) {
     account: accounts.get(value(record, "account")) ?? null,
   })).sort((a, b) => ((a.targetDate ?? Infinity) - (b.targetDate ?? Infinity)) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
+  // Business expense settings, one per tax year
+  const businessSettings = inLedger("CD_BusinessSetting").map((record) => ({
+    year: number(record, "year"),
+    homeOfficePercent: number(record, "homeOfficePercent"),
+    payees: text(record, "payees").split("\n").map((p) => p.trim()).filter(Boolean),
+  }));
+
   // Yearly events
   const events = inLedger("CD_UpcomingEvent").map((record) => ({
     id: record.recordName,
@@ -206,6 +213,7 @@ function household(byType, ledgerRecord, isShared) {
     transactions: [...transactions.values()],
     events,
     goals,
+    businessSettings,
   };
 }
 
