@@ -15,9 +15,14 @@ build step: edit the files and push.
    cash accounts projected to go negative, Recurring for the next three weeks, and Upcoming
    Events. All Transactions and each account's register with running balances, search, and
    the cleared filter; investments and loans show their balance updates.
-2. **Next screens, one at a time:** Recurring, Balance Forecast, Budget, Insights, Trends,
-   Liabilities and Payoff Plan, Savings Goals, Upcoming Events, Business Expense.
-3. **Later: read/write**, starting with adding a transaction. Records must be written the way
+2. **Done: Recurring and Balance Forecast.** Recurring's summary (monthly income, bills, left
+   over, due in 30 days, the four-week bill strip, subscriptions), Upcoming by week, and All
+   Items by type with collapsible sections. Balance Forecast for Checking, Savings, or Credit
+   Cards over 4–13 weeks: each account's today and lowest, the week-by-week calendar (click a
+   day for its transactions) on wide screens, and the chart and day list on narrow ones.
+3. **Next screens, one at a time:** Budget, Insights, Trends, Liabilities and Payoff Plan,
+   Savings Goals, Upcoming Events, Business Expense.
+4. **Later: read/write**, starting with adding a transaction. Records must be written the way
    Core Data's iCloud sync expects (every `CD_` field, `CD_entityName`), so this waits until
    the view-only site has been reliable for a while.
 
@@ -45,10 +50,12 @@ build step: edit the files and push.
   recurring items, and events; picks the household like the app (shared first).
 - `calc.js`: the app's calculations, each naming the Swift type it copies. **When a rule
   changes in the app, change it here too.**
-- `dashboard.js`, `register.js`: the pages.
+- `dashboard.js`, `register.js`, `recurring.js`, `forecast.js`: the pages.
 - `ui.js`: elements, amounts, line icons standing in for SF Symbols, cards.
 - `dates.js`: day-based dates (the app's `DayDate`).
 - `sample.js`: made-up records for `?sample`.
+- `app-icon.png`, `favicon-*.png`, `apple-touch-icon.png`: the app's icon, from the installed
+  Mac app (`iconutil -c iconset` on its `AppIcon.icns`).
 - `styles.css`: the app's Forest colors, corner sizes, and red and green, light and dark.
 
 ## Environments and testing

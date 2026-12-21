@@ -109,11 +109,20 @@ function household(byType, ledgerRecord, isShared) {
       nextDate: date(record, "nextDate"),
       endDate: date(record, "endDate"),
       isActive: bool(record, "isActive"),
+      remind: bool(record, "remind"),
+      notes: text(record, "notes"),
+      importKey: text(record, "importKey"),
       account: accounts.get(value(record, "account")) ?? null,
       transferAccount: accounts.get(value(record, "transferAccount")) ?? null,
       category: categories.get(value(record, "category")) ?? null,
       scheduledAmounts: parseScheduledAmounts(text(record, "scheduledAmountsRaw")),
     });
+  }
+
+  for (const item of recurring.values()) {
+    // Imported from the sheet's Subscriptions tab, or in a subscription or streaming category.
+    const name = (item.category?.fullName ?? "").toLowerCase();
+    item.isSubscription = item.importKey.startsWith("subscription|") || name.includes("subscription") || name.includes("streaming");
   }
 
   // Transactions, with their splits and transfer sides
@@ -221,6 +230,8 @@ export const groups = [
 export const frequencies = {
   weekly: "Weekly", biweekly: "Every 2 Weeks", monthly: "Monthly", quarterly: "Quarterly", annual: "Annually",
 };
+
+export const perYear = { weekly: 52, biweekly: 26, monthly: 12, quarterly: 4, annual: 1 };
 
 export const transactionTypes = {
   atm: "ATM", check: "Check", debit: "Debit", credit: "Credit", deposit: "Deposit", eft: "EFT", transfer: "Transfer", withdrawal: "Withdrawal",

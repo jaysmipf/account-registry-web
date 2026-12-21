@@ -85,7 +85,7 @@ export function sampleSources() {
     ledger, payee, account: accountName, amountCents: cents, frequencyRaw: "monthly", isActive: 1,
     firstDate: nextMonth(d), nextDate: nextMonth(d), category: categoryName, typeRaw: "eft", amountModeRaw: "fixed", ...extra,
   });
-  recurring("Lakeview Mortgage", checking, -1_850_00, 1, mortgagePayment);
+  recurring("Lakeview Mortgage", checking, -1_850_00, 1, mortgagePayment, { remind: 1 });
   recurring("Acme Corp Payroll", checking, 3_200_00, 5, salary, { typeRaw: "deposit" });
   recurring("Acme Corp Payroll", checking, 3_200_00, 20, salary, { typeRaw: "deposit" });
   recurring("City Power & Water", checking, -210_00, 12, utilities, { amountModeRaw: "average" });

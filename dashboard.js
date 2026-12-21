@@ -6,15 +6,15 @@ import { netWorth, netWorthHistory, thisMonth, upcomingItems, countdownText, pro
 import { groups } from "./records.js";
 import { today } from "./dates.js";
 
-export function dashboardPage({ model, openAccount, prefs, setPref }) {
+export function dashboardPage({ model, openAccount, openPage, prefs, setPref }) {
   const lows = projectedLows(model);
-  const lowCard = lows.length ? lowBalanceCard(lows, openAccount) : null;
+  const lowCard = lows.length ? lowBalanceCard(lows, openAccount, () => openPage("forecast")) : null;
   return el("div", { className: "dashboard" },
     netWorthCard(model),
     thisMonthCard(model),
     balancesCard(model, openAccount, prefs, setPref),
     el("div", { className: "dashboard-columns" },
-      upcomingCard(model),
+      upcomingCard(model, () => openPage("recurring")),
       el("div", { className: "dashboard-stack" }, lowCard, eventsCard(model))));
 }
 
@@ -223,8 +223,8 @@ const groupOf = (account) => ({ checking: "cash", savings: "cash", credit: "cred
 
 // MARK: Heads up, recurring, events
 
-function lowBalanceCard(lows, openAccount) {
-  return card({ title: "Heads Up", iconName: "alert", color: colors.alert, className: "warning" },
+function lowBalanceCard(lows, openAccount, openForecast) {
+  return card({ title: "Heads Up", iconName: "alert", color: colors.alert, className: "warning", action: { title: "Balance Forecast", onClick: openForecast } },
     lows.map(({ account, low }) => el("button", { type: "button", className: "item-row", onClick: () => openAccount(account) },
       el("span", { className: "item-text" }, el("span", {}, account.title),
         el("span", { className: "caption" }, `Projected low on ${formatDate(low.date, { weekday: "long", month: "short", day: "numeric" })}`)),
@@ -232,9 +232,9 @@ function lowBalanceCard(lows, openAccount) {
     el("p", { className: "caption" }, "Move money before then, or adjust upcoming transactions."));
 }
 
-function upcomingCard(model) {
+function upcomingCard(model, openRecurring) {
   const items = upcomingItems(model, 21);
-  return card({ title: "Recurring", iconName: "repeat", color: colors.recurring },
+  return card({ title: "Recurring", iconName: "repeat", color: colors.recurring, action: { title: "See All", onClick: openRecurring } },
     items.length === 0 ? el("p", { className: "muted" }, "Nothing due in the next three weeks.") : null,
     items.slice(0, 10).map((item) => el("div", { className: "item-row" },
       el("span", { className: "item-text" }, el("span", { className: "truncate" }, item.name), el("span", { className: "caption truncate" }, item.detail)),

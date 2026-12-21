@@ -65,6 +65,18 @@ const paths = {
   chevron: "M6 9l6 6 6-6",
   search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15.5 15.5L20 20",
   signOut: "M14 4h5v16h-5M10 8l-4 4 4 4M6 12h11",
+  bolt: "M13 3L5 13.5h6L10 21l8-10.5h-6z",
+  food: "M7 3v7a2 2 0 0 0 4 0V3M9 10v11M16 21V3c-2 1-3 4-3 8h3",
+  tag: "M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9zM8 8h.01",
+  bag: "M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2",
+  shield: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z",
+  play: "M4 5h16v12H4zM10.5 8.5v5l4-2.5zM9 20h6",
+  briefcase: "M4 8h16v11H4zM9 8V5h6v3M4 13h16",
+  cap: "M2.5 9.5L12 5l9.5 4.5L12 14zM6.5 11.5V16c3 2 8 2 11 0v-4.5",
+  shirt: "M8 4l-5 3 2 4 2-1v10h10V10l2 1 2-4-5-3c0 1.5-1.5 3-4 3S8 5.5 8 4",
+  bell: "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0",
+  estimated: "M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3.5v4M16 3.5v4",
 };
 
 export function icon(name, className = "icon") {
@@ -90,6 +102,7 @@ export const colors = {
   accounts: "var(--green)",
   allTransactions: "var(--indigo)",
   recurring: "var(--teal)",
+  forecast: "var(--blue)",
   events: "var(--pink)",
   insights: "var(--indigo)",
   alert: "var(--red)",
@@ -117,4 +130,40 @@ export function card({ title, iconName, color, action, className = "" }, ...cont
 /// A small labeled number (the app's StatTile).
 export function stat(label, cents) {
   return el("div", { className: "stat" }, el("div", { className: "stat-label" }, label), amount(cents, "stat-value"));
+}
+
+// MARK: Category groups (the app's CategoryStyle)
+
+const categoryStyles = {
+  auto: ["car", "var(--blue)"], bills: ["bolt", "var(--teal)"], business: ["briefcase", "var(--brown)"],
+  clothes: ["shirt", "var(--pink)"], education: ["cap", "var(--indigo)"], entertainment: ["star", "var(--purple)"],
+  fee: ["alert", "var(--gray)"], food: ["food", "var(--orange)"], gifts: ["gift", "var(--red)"],
+  "health & fitness": ["heart", "var(--pink)"], household: ["loans", "var(--cyan)"], home: ["loans", "var(--cyan)"],
+  health: ["heart", "var(--pink)"], shopping: ["bag", "var(--purple)"], utilities: ["bolt", "var(--teal)"],
+  subscriptions: ["play", "var(--indigo)"], income: ["savings", "var(--green)"], deposit: ["savings", "var(--green)"],
+  insurance: ["shield", "var(--blue)"], payments: ["transfer", "var(--gray)"], transfer: ["transfer", "var(--gray)"],
+  "personal care": ["star", "var(--mint)"], "spending money": ["cash", "var(--green)"], taxes: ["percent", "var(--gray)"],
+};
+
+/// The category group's icon in a small tinted circle; transfers show arrows (RecurringIcon).
+export function categoryIcon(group, { isTransfer = false, isIncome = false } = {}) {
+  const [name, color] = isTransfer ? ["transfer", "var(--gray)"]
+    : categoryStyles[(group ?? (isIncome ? "Income" : "")).toLowerCase()] ?? ["tag", "var(--gray)"];
+  return el("span", { className: "category-icon", style: `--icon-color: ${color}` }, icon(name));
+}
+
+/// The amount's color when it's a change: red down, green up, gray none.
+export function changeText(cents) {
+  if (cents === 0) return el("span", { className: "muted" }, money(0));
+  return el("span", { className: cents < 0 ? "negative" : "positive" }, `${cents > 0 ? "↗" : "↘"} ${money(Math.abs(cents))}`);
+}
+
+/// Status of a forecast entry or register row (ForecastStatusIcon).
+export function statusIcon(status) {
+  const [name, className, label] = {
+    cleared: ["check", "cleared", "Cleared"],
+    pending: ["clock", "pending", "Pending"],
+    estimated: ["estimated", "estimated", "Estimated from recurring item"],
+  }[status];
+  return el("span", { className: `status-icon ${className}`, title: label }, icon(name), el("span", { className: "visually-hidden" }, label));
 }

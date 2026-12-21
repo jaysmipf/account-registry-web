@@ -9,6 +9,8 @@ import { analyze } from "./calc.js";
 import { el, amount, icon, colors, kindIcons } from "./ui.js";
 import { dashboardPage } from "./dashboard.js";
 import { registerPage } from "./register.js";
+import { recurringPage } from "./recurring.js";
+import { forecastPage } from "./forecast.js";
 import { sampleSources } from "./sample.js";
 
 const $ = (id) => document.getElementById(id);
@@ -32,7 +34,7 @@ const prefs = { balancesExpanded: false, hideZeroCards: true, ...JSON.parse(loca
 function setPref(key, value) {
   prefs[key] = value;
   localStorage.setItem(prefsKey, JSON.stringify(prefs));
-  renderPage();
+  renderPage({ keepScroll: true });
 }
 
 // MARK: iCloud
@@ -204,6 +206,8 @@ function currentRoute() {
     if (account) return { key: `account:${account.id}`, title: account.title, account };
   }
   if (page === "transactions") return { key: "all", title: "All Transactions" };
+  if (page === "recurring") return { key: "recurring", title: "Recurring" };
+  if (page === "forecast") return { key: "forecast", title: "Balance Forecast" };
   return { key: "dashboard", title: "Dashboard" };
 }
 
@@ -212,6 +216,9 @@ function go(hash) {
   if (location.hash === hash) return;
   location.hash = hash;
 }
+
+/// The addresses of the sidebar's pages.
+const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast" };
 
 const openAccount = (account) => go(`#/account/${encodeURIComponent(account.id)}`);
 
@@ -246,9 +253,13 @@ function renderPage(options = {}) {
     Object.assign(view, changes);
     renderPage(how);
   };
-  page.replaceChildren(route.key === "dashboard"
-    ? dashboardPage({ model: state.model, openAccount, prefs, setPref })
-    : registerPage({ model: state.model, account: route.account ?? null, view, setView }));
+  const model = state.model;
+  const pages = {
+    dashboard: () => dashboardPage({ model, openAccount, openPage: (key) => go(routes[key]), prefs, setPref }),
+    recurring: () => recurringPage({ model, view, setView, prefs, setPref }),
+    forecast: () => forecastPage({ model, prefs, setPref }),
+  };
+  page.replaceChildren((pages[route.key] ?? (() => registerPage({ model, account: route.account ?? null, view, setView })))());
   if (options.keepScroll) window.scrollTo(0, scroll);
   if (options.keepFocus) {
     const field = document.getElementById(options.keepFocus);
@@ -265,11 +276,13 @@ function renderSidebar() {
   list.replaceChildren();
   if (!model) return;
   const navButton = (route, label, iconName, color, trailing) => el("li", {}, el("button", {
-    type: "button", "data-route": route, onClick: () => go(route === "dashboard" ? "#/dashboard" : route === "all" ? "#/transactions" : `#/account/${encodeURIComponent(route.slice(8))}`),
+    type: "button", "data-route": route, onClick: () => go(routes[route] ?? `#/account/${encodeURIComponent(route.slice(8))}`),
   }, el("span", { className: "nav-icon", style: `color: ${color}` }, icon(iconName)), el("span", { className: "nav-label" }, label), trailing));
 
   list.append(navButton("dashboard", "Dashboard", "dashboard", colors.accent));
   list.append(navButton("all", "All Transactions", "list", colors.allTransactions));
+  list.append(navButton("recurring", "Recurring", "repeat", colors.recurring));
+  list.append(navButton("forecast", "Balance Forecast", "trend", colors.forecast));
   for (const group of groups) {
     const accounts = model.openAccounts.filter((a) => groupKey(a) === group.key);
     if (!accounts.length) continue;

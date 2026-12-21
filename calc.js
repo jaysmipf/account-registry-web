@@ -3,7 +3,7 @@
 // changes in the app, change it here too (the Swift type each copies is named on it).
 
 import { addDays, addMonths, daysBetween, daysInMonth, dayKey, monthKey, noon, normalize, startOfDay, startOfMonth, today } from "./dates.js";
-import { compareNames, frequencies, prettyName } from "./records.js";
+import { compareNames, frequencies, perYear, prettyName } from "./records.js";
 
 /// Everything the pages read, worked out once each time the data arrives.
 export function analyze(household) {
@@ -218,7 +218,7 @@ export function amountOn(model, item, date) {
   return item.scheduledAmounts.get(dayKey(date)) ?? estimatedAmount(model, item);
 }
 
-function estimatedAmount(model, item) {
+export function estimatedAmount(model, item) {
   if (model.estimates.has(item)) return model.estimates.get(item);
   let result = item.amountCents;
   if (item.account && item.amountMode !== "fixed") {
@@ -269,6 +269,9 @@ export function upcomingItems(model, days = 21) {
     items.push({
       date: normalize(t.date), name, accountName: t.account.title, amountCents: t.amountCents,
       frequency: t.recurringItem?.frequency ?? null, isInRegister: true,
+      isTransfer: t.peer != null, categoryGroup: t.category?.group ?? null,
+      recurringItem: t.recurringItem, remind: t.recurringItem?.remind ?? false,
+      isScheduledAmount: t.recurringItem?.scheduledAmounts.has(dayKey(t.date)) ?? false,
     });
   }
   // Recurring occurrences that haven't been added to a register yet.
@@ -279,6 +282,8 @@ export function upcomingItems(model, days = 21) {
       items.push({
         date, name: recurringName(item), accountName: item.account?.title ?? "",
         amountCents: amountOn(model, item, date), frequency: item.frequency, isInRegister: false,
+        isTransfer: item.transferAccount != null, categoryGroup: item.category?.group ?? null,
+        recurringItem: item, remind: item.remind, isScheduledAmount: item.scheduledAmounts.has(dayKey(date)),
       });
     }
   }
@@ -341,60 +346,151 @@ export function thisMonth(model) {
   return { start, cashIn, cashOut, net: cashIn - cashOut, expenseBudget, expenseActual };
 }
 
-// MARK: Projected low balances (DashboardView.projectedLows, BalanceForecast)
+// MARK: Balance forecast (BalanceForecast)
 
-/// Cash accounts projected to go negative in the next 30 days, with their lowest balance.
-export function projectedLows(model) {
-  const accounts = model.registerAccounts.filter((a) => a.kind === "checking" || a.kind === "savings");
-  if (accounts.length === 0) return [];
-  const day = today();
-  const end = addDays(day, 30);
-  const startOfRange = startOfDay(day);
-  const endOfRange = addDays(startOfDay(end), 1);
+/// Day-by-day projected balances for some accounts: every register transaction (cleared or
+/// pending) plus recurring occurrences not yet in a register. Days start at midnight.
+export function buildForecast(model, accounts, start, end) {
   const ids = new Set(accounts);
+  const startOfRange = startOfDay(start);
+  const endOfRange = addDays(startOfDay(end), 1);
 
+  // Opening balances: everything before the first day.
   const running = new Map();
-  const changesByDay = new Map();
-  const addChange = (date, account, cents) => {
-    const key = startOfDay(date).getTime();
-    if (!changesByDay.has(key)) changesByDay.set(key, new Map());
-    const changes = changesByDay.get(key);
-    changes.set(account, (changes.get(account) ?? 0) + cents);
+  const entriesByDay = new Map();
+  const addEntry = (entry) => {
+    const key = entry.date.getTime();
+    if (!entriesByDay.has(key)) entriesByDay.set(key, []);
+    entriesByDay.get(key).push(entry);
   };
   for (const t of model.transactions) {
     if (!ids.has(t.account)) continue;
     if (t.date < startOfRange) running.set(t.account, (running.get(t.account) ?? 0) + t.amountCents);
-    else if (t.date < endOfRange) addChange(t.date, t.account, t.amountCents);
+    else if (t.date < endOfRange) {
+      addEntry({ date: startOfDay(t.date), account: t.account, payee: t.payee, amountCents: t.amountCents, status: t.isCleared ? "cleared" : "pending" });
+    }
   }
+  // Recurring occurrences not yet in a register.
   for (const item of model.recurring) {
     if (!item.isActive) continue;
     const source = ids.has(item.account) ? item.account : null;
     const destination = ids.has(item.transferAccount) ? item.transferAccount : null;
     if (!source && !destination) continue;
+    const name = recurringName(item);
     for (const date of occurrences(item, end)) {
       if (date < startOfRange) continue;
       const amount = amountOn(model, item, date);
-      if (source) addChange(date, source, amount);
-      if (destination) addChange(date, destination, -amount);
+      const day = startOfDay(date);
+      if (source) addEntry({ date: day, account: source, payee: name, amountCents: amount, status: "estimated" });
+      if (destination) addEntry({ date: day, account: destination, payee: name, amountCents: -amount, status: "estimated" });
     }
   }
 
-  const lows = new Map();
+  const days = [];
   for (let cursor = startOfRange; cursor < endOfRange; cursor = addDays(cursor, 1)) {
-    for (const [account, change] of changesByDay.get(cursor.getTime()) ?? []) {
-      running.set(account, (running.get(account) ?? 0) + change);
-    }
-    // Like the app, days from today's noon on (so today's own entries count from tomorrow).
-    if (cursor < day) continue;
-    for (const account of accounts) {
-      const balance = running.get(account) ?? 0;
-      const low = lows.get(account);
-      if (!low || balance < low.balanceCents) lows.set(account, { balanceCents: balance, date: cursor });
-    }
+    const entries = entriesByDay.get(cursor.getTime()) ?? [];
+    const changes = new Map();
+    for (const entry of entries) changes.set(entry.account, (changes.get(entry.account) ?? 0) + entry.amountCents);
+    for (const [account, change] of changes) running.set(account, (running.get(account) ?? 0) + change);
+    const balances = new Map(accounts.map((a) => [a, running.get(a) ?? 0]));
+    const totalChange = [...changes.values()].reduce((sum, c) => sum + c, 0);
+    days.push({ date: cursor, balances, changes, entries, totalChange });
   }
+  return { accounts, days };
+}
+
+/// The lowest balance from today forward. Like the app, days count from today's noon, so the
+/// first day considered is tomorrow's.
+export function lowestBalance(forecast, account, day = today()) {
+  let low = null;
+  for (const d of forecast.days) {
+    if (d.date < day) continue;
+    const balance = d.balances.get(account);
+    if (balance != null && (!low || balance < low.balanceCents)) low = { balanceCents: balance, date: d.date };
+  }
+  return low;
+}
+
+export function balanceOn(forecast, account, date) {
+  return forecast.days.find((d) => d.date.getFullYear() === date.getFullYear() && d.date.getMonth() === date.getMonth() && d.date.getDate() === date.getDate())?.balances.get(account) ?? null;
+}
+
+/// Cash accounts projected to go negative in the next 30 days (DashboardView.projectedLows).
+export function projectedLows(model) {
+  const accounts = model.registerAccounts.filter((a) => a.kind === "checking" || a.kind === "savings");
+  if (accounts.length === 0) return [];
+  const day = today();
+  const forecast = buildForecast(model, accounts, day, addDays(day, 30));
   return accounts
-    .map((account) => ({ account, low: lows.get(account) }))
+    .map((account) => ({ account, low: lowestBalance(forecast, account, day) }))
     .filter((entry) => entry.low && entry.low.balanceCents < 0);
+}
+
+/// The forecast page's range: from the start of last week (Sunday) through `weeks` weeks ahead.
+export function forecastRange(weeks) {
+  const now = startOfDay(new Date());
+  const thisWeek = addDays(now, -now.getDay());
+  const start = addDays(thisWeek, -7);
+  return { start, end: addDays(start, weeks * 7 + 6) };
+}
+
+// MARK: Recurring overview (RecurringOverview)
+
+export function recurringOverview(model) {
+  const active = model.recurring.filter((item) => item.isActive);
+  const monthly = (item) => (estimatedAmount(model, item) * perYear[item.frequency]) / 12;
+  const sum = (items) => Math.trunc(items.reduce((total, item) => total + monthly(item), 0));
+  const bills = active.filter((item) => !item.transferAccount && item.amountCents < 0);
+  const income = active.filter((item) => !item.transferAccount && item.amountCents > 0);
+  const subscriptions = bills.filter((item) => item.isSubscription);
+
+  const upcoming = upcomingItems(model, 30);
+  const dueBills = upcoming.filter((item) => !item.isTransfer && item.amountCents < 0);
+
+  const days = new Map();
+  for (const item of upcoming) {
+    if (item.isTransfer) continue;
+    const key = dayKey(item.date);
+    const totals = days.get(key) ?? { billsCents: 0, incomeCents: 0 };
+    if (item.amountCents < 0) totals.billsCents += item.amountCents; else totals.incomeCents += item.amountCents;
+    days.set(key, totals);
+  }
+
+  // This Week, Next Week, and Later, by calendar weeks starting Sunday.
+  const day = today();
+  const nextWeek = addDays(startOfDay(day), 7 - day.getDay());
+  const weekAfter = addDays(nextWeek, 7);
+  const weeks = [
+    { title: "This Week", items: upcoming.filter((i) => i.date < nextWeek) },
+    { title: "Next Week", items: upcoming.filter((i) => i.date >= nextWeek && i.date < weekAfter) },
+    { title: "Later", items: upcoming.filter((i) => i.date >= weekAfter) },
+  ].filter((w) => w.items.length > 0);
+
+  const incomePerMonth = sum(income);
+  const billsPerMonth = sum(bills);
+  return {
+    activeCount: active.length,
+    incomePerMonth,
+    billsPerMonth,
+    leftOverPerMonth: incomePerMonth + billsPerMonth,
+    dueBillsCents: dueBills.reduce((total, item) => total + item.amountCents, 0),
+    dueBillsCount: dueBills.length,
+    subscriptionsPerMonth: sum(subscriptions),
+    subscriptionCount: subscriptions.length,
+    upcoming,
+    weeks,
+    days,
+    monthly,
+  };
+}
+
+/// The last upcoming payment with a scheduled amount, if any.
+export function lastScheduledDate(item) {
+  const day = dayKey(today());
+  const keys = [...item.scheduledAmounts.keys()].filter((k) => k >= day).sort();
+  if (!keys.length) return null;
+  const [y, m, d] = keys.at(-1).split("-").map(Number);
+  return noon(y, m - 1, d);
 }
 
 // MARK: Events (EventCountdown, NotificationScheduler.nextOccurrence)

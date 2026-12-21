@@ -6,22 +6,27 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
   <title>Account Registry</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon-64.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <!-- RELEASE: ./bump-version.sh raises this number (here and in the import map) with each
        change, so browsers fetch the new files instead of a saved copy. -->
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
   <script type="importmap">
     {
       "imports": {
-        "./app.js": "./app.js?v=2",
-        "./calc.js": "./calc.js?v=2",
-        "./cloud.js": "./cloud.js?v=2",
-        "./config.js": "./config.js?v=2",
-        "./dashboard.js": "./dashboard.js?v=2",
-        "./dates.js": "./dates.js?v=2",
-        "./records.js": "./records.js?v=2",
-        "./register.js": "./register.js?v=2",
-        "./sample.js": "./sample.js?v=2",
-        "./ui.js": "./ui.js?v=2"
+        "./app.js": "./app.js?v=3",
+        "./calc.js": "./calc.js?v=3",
+        "./cloud.js": "./cloud.js?v=3",
+        "./config.js": "./config.js?v=3",
+        "./dashboard.js": "./dashboard.js?v=3",
+        "./dates.js": "./dates.js?v=3",
+        "./forecast.js": "./forecast.js?v=3",
+        "./recurring.js": "./recurring.js?v=3",
+        "./records.js": "./records.js?v=3",
+        "./register.js": "./register.js?v=3",
+        "./sample.js": "./sample.js?v=3",
+        "./ui.js": "./ui.js?v=3"
       }
     }
   </script>
@@ -30,7 +35,7 @@
   <!-- Before sign-in -->
   <section id="signed-out" class="sign-in-page" hidden>
     <div class="sign-in-card">
-      <div class="app-mark" aria-hidden="true"></div>
+      <img class="app-icon" src="app-icon.png" alt="" width="76" height="76">
       <h1>Account Registry</h1>
       <p class="muted">Sign in with the Apple Account you use for Account Registry’s iCloud Sync to see your household’s accounts.</p>
       <button id="sign-in" type="button" class="apple-button">Sign In with Apple Account</button>
@@ -48,7 +53,7 @@
     <nav class="sidebar" id="sidebar" aria-label="Accounts">
       <div class="sidebar-top">
         <button id="sidebar-close" type="button" class="link sidebar-close">Done</button>
-        <h1>Account Registry</h1>
+        <h1><img class="sidebar-icon" src="app-icon.png" alt="" width="26" height="26">Account Registry</h1>
         <p class="household"><span id="household-name"></span><span class="view-only">View Only</span></p>
       </div>
       <ul id="account-list" class="nav-list"></ul>
@@ -75,6 +80,6 @@
   </div>
 
   <script src="https://cdn.apple-cloudkit.com/ck/2/cloudkit.js"></script>
-  <script type="module" src="app.js?v=2"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>
