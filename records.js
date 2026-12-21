@@ -172,6 +172,20 @@ function household(byType, ledgerRecord, isShared) {
     transaction.categoryLabel = categoryLabel(transaction);
   }
 
+  // Savings goals, by date (open-ended last), then name
+  const goals = inLedger("CD_SavingsGoal").map((record) => ({
+    id: record.recordName,
+    name: text(record, "name").trim() || "Goal",
+    notes: text(record, "notes"),
+    targetCents: number(record, "targetCents"),
+    savedCents: number(record, "savedCents"),
+    targetDate: date(record, "targetDate"),
+    repeatsYearly: bool(record, "repeatsYearly"),
+    isArchived: bool(record, "isArchived"),
+    createdAt: date(record, "createdAt"),
+    account: accounts.get(value(record, "account")) ?? null,
+  })).sort((a, b) => ((a.targetDate ?? Infinity) - (b.targetDate ?? Infinity)) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
   // Yearly events
   const events = inLedger("CD_UpcomingEvent").map((record) => ({
     id: record.recordName,
@@ -191,6 +205,7 @@ function household(byType, ledgerRecord, isShared) {
     recurring: [...recurring.values()],
     transactions: [...transactions.values()],
     events,
+    goals,
   };
 }
 

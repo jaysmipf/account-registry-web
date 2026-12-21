@@ -118,7 +118,16 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .nav-amount { font-size: 0.82rem; font-weight: 400; color: var(--muted); }
 .nav-amount.negative { color: var(--negative); }
 .positive { color: var(--positive); }
-.nav-list .section { font-size: 0.75rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding: 16px 10px 4px; }
+.nav-list .section { padding: 12px 0 2px; }
+.nav-list .section-toggle {
+  font-size: 0.75rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em;
+  padding: 4px 10px; gap: 6px; background: none;
+}
+.nav-list .section-toggle:hover { background: none; color: var(--text); }
+.nav-list .section-toggle .spacer { flex: 1; }
+.nav-list .section-toggle .chevron { width: 12px; height: 12px; opacity: 0; transition: opacity 0.15s, transform 0.25s; }
+.nav-list .section-toggle:hover .chevron, .nav-list .section-toggle:focus-visible .chevron, .nav-list .section-toggle .chevron.closed { opacity: 1; }
+.section-total { text-transform: none; letter-spacing: 0; font-weight: 600; }
 .sidebar-footer { padding: 12px 10px 0; border-top: 0.5px solid var(--border); }
 .sidebar-footer button { width: 100%; }
 .account-email { margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -459,6 +468,24 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .count-number { font-size: 2.5rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .count-unit { font-size: 0.8rem; font-weight: 600; }
 .count-today { font-size: 1.5rem; font-weight: 700; }
+
+/* Savings Goals */
+.goal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.goal-card { gap: 14px; }
+.goal-card.archived { opacity: 0.6; }
+.goal-top { display: flex; align-items: flex-start; gap: 14px; }
+.goal-top .item-text { gap: 4px; align-items: flex-start; }
+.ring-wrap { position: relative; width: 52px; height: 52px; flex: none; display: grid; place-items: center; color: var(--accent); }
+.ring-wrap .icon { position: absolute; width: 18px; height: 18px; stroke-width: 2.2; }
+.goal-ring { width: 52px; height: 52px; transform: rotate(-90deg); }
+.goal-ring circle { fill: none; stroke-width: 6; stroke-linecap: round; }
+.goal-ring .track { stroke: var(--fill); }
+.goal-ring .fill { stroke: var(--accent); }
+.goal-ring .fill.funded { stroke: var(--positive); }
+.pill { font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: var(--pill); background: color-mix(in srgb, var(--pill) 12%, transparent); }
+.goal-amounts { align-items: flex-end; }
+.align-end { text-align: right; }
+.archived-toggle { align-self: flex-start; }
 
 /* Phone and narrow windows: the sidebar becomes a drawer, and registers move details under the name */
 @media (max-width: 760px) {

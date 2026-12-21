@@ -33,8 +33,11 @@ build step: edit the files and push.
 5. **Done: Upcoming Events.** The next event large (days to go, how many in the next 30 days),
    then every event by how soon it comes, with age or years together and a no-reminder bell,
    and a search by name. The Dashboard's Upcoming Events card's See All opens it.
-6. **Next screens, one at a time:** Savings Goals, Business Expense, and Budget last.
-7. **Later: read/write**, starting with adding a transaction. Records must be written the way
+6. **Done: Plan and Reports in the sidebar, like the app,** with each account group's total and
+   sections that collapse (remembered in this browser). **Savings Goals:** totals across active
+   goals, a card per goal (ring, date, status, what to set aside each month), and archived goals.
+7. **Next screens, one at a time:** Business Expense, then Budget.
+8. **Later: read/write**, starting with adding a transaction. Records must be written the way
    Core Data's iCloud sync expects (every `CD_` field, `CD_entityName`), so this waits until
    the view-only site has been reliable for a while.
 
@@ -62,7 +65,7 @@ build step: edit the files and push.
   recurring items, and events; picks the household like the app (shared first).
 - `calc.js`: the app's calculations, each naming the Swift type it copies. **When a rule
   changes in the app, change it here too.**
-- `dashboard.js`, `register.js`, `recurring.js`, `forecast.js`, `insights.js`, `trends.js`, `liabilities.js`, `events.js`: the pages.
+- `dashboard.js`, `register.js`, `recurring.js`, `forecast.js`, `insights.js`, `trends.js`, `liabilities.js`, `events.js`, `goals.js`: the pages.
 - `ui.js`: elements, amounts, line icons standing in for SF Symbols, cards.
 - `dates.js`: day-based dates (the app's `DayDate`).
 - `sample.js`: made-up records for `?sample`.

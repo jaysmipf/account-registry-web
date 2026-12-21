@@ -92,6 +92,14 @@ export function sampleSources() {
   recurring("StreamBox", rewards, -15_99, 9, streaming, { typeRaw: "credit" });
   recurring(null, checking, -300_00, 25, null, { transferAccount: savings, typeRaw: "transfer" });
 
+  const goal = (name, target, saved, date, extra = {}) =>
+    add("SavingsGoal", { ledger, name, targetCents: target, savedCents: saved, targetDate: date, createdAt: addMonths(today(), -6), ...extra });
+  goal("Property Tax", 3_600_00, 2_100_00, noon(today().getFullYear() + 1, 0, 31), { repeatsYearly: 1, account: savings });
+  goal("Summer Vacation", 4_000_00, 900_00, addMonths(today(), 6));
+  goal("New Laptop", 1_500_00, 1_500_00, addMonths(today(), 2));
+  goal("Emergency Fund", 10_000_00, 6_250_00, null, { account: savings });
+  goal("Old Couch", 800_00, 800_00, addMonths(today(), -3), { isArchived: 1 });
+
   const event = (name, month, day, kind, year = 2000, includesYear = 0) =>
     add("UpcomingEvent", { ledger, name, date: noon(year, month, day), kindRaw: kind, includesYear, remind: includesYear });
   const soon = addDays(today(), 6);

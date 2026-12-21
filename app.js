@@ -5,7 +5,7 @@
 import { config } from "./config.js";
 import { fetchSources } from "./cloud.js";
 import { buildHousehold, groups } from "./records.js";
-import { analyze } from "./calc.js";
+import { analyze, isZeroBalanceCard } from "./calc.js";
 import { el, amount, icon, colors, kindIcons } from "./ui.js";
 import { dashboardPage } from "./dashboard.js";
 import { registerPage } from "./register.js";
@@ -15,6 +15,7 @@ import { insightsPage } from "./insights.js";
 import { trendsPage } from "./trends.js";
 import { liabilitiesPage, liabilityDetailPage, payoffPage } from "./liabilities.js";
 import { eventsPage } from "./events.js";
+import { goalsPage } from "./goals.js";
 import { sampleSources } from "./sample.js";
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +39,7 @@ const prefs = { balancesExpanded: false, hideZeroCards: true, ...JSON.parse(loca
 function setPref(key, value) {
   prefs[key] = value;
   localStorage.setItem(prefsKey, JSON.stringify(prefs));
+  renderSidebar();
   renderPage({ keepScroll: true });
 }
 
@@ -219,6 +221,7 @@ function currentRoute() {
   if (page === "recurring") return { key: "recurring", title: "Recurring" };
   if (page === "forecast") return { key: "forecast", title: "Balance Forecast" };
   if (page === "events") return { key: "events", title: "Upcoming Events" };
+  if (page === "goals") return { key: "goals", title: "Savings Goals" };
   if (page === "insights") return { key: "insights", title: "Insights" };
   if (page === "trends") return { key: "trends", title: "Trends" };
   return { key: "dashboard", title: "Dashboard" };
@@ -231,7 +234,7 @@ function go(hash) {
 }
 
 /// The addresses of the sidebar's pages.
-const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events" };
+const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events", goals: "#/goals" };
 
 const openAccount = (account) => go(`#/account/${encodeURIComponent(account.id)}`);
 
@@ -272,6 +275,7 @@ function renderPage(options = {}) {
     recurring: () => recurringPage({ model, view, setView, prefs, setPref }),
     forecast: () => forecastPage({ model, prefs, setPref }),
     events: () => eventsPage({ model, view, setView }),
+    goals: () => goalsPage({ model, view, setView }),
     insights: () => insightsPage({ model, view, setView, prefs, setPref }),
     trends: () => trendsPage({ model, view, setView, prefs, setPref }),
     liabilities: () => liabilitiesPage({ model, prefs, setPref, go }),
@@ -287,6 +291,23 @@ function renderPage(options = {}) {
   }
 }
 
+/// The sidebar's Plan and Reports sections, in the app's order (SidebarEntry.plan, .reports).
+const sidebarSections = [
+  { title: "Plan", entries: [
+    ["recurring", "Recurring", "repeat", "recurring"],
+    ["forecast", "Balance Forecast", "trend", "forecast"],
+    ["goals", "Savings Goals", "target", "goals"],
+    ["events", "Upcoming Events", "gift", "events"],
+  ] },
+  { title: "Reports", entries: [
+    ["budget", "Budget", "pie", "budget"],
+    ["insights", "Insights", "chart", "insights"],
+    ["trends", "Trends", "barAxis", "trends"],
+    ["liabilities", "Liabilities", "credit", "liabilities"],
+    ["business", "Business Expense", "briefcase", "business"],
+  ] },
+];
+
 function renderSidebar() {
   const model = state.model;
   $("household-name").textContent = model ? model.name : "";
@@ -297,23 +318,47 @@ function renderSidebar() {
   const navButton = (route, label, iconName, color, trailing) => el("li", {}, el("button", {
     type: "button", "data-route": route, onClick: () => go(routes[route] ?? `#/account/${encodeURIComponent(route.slice(8))}`),
   }, el("span", { className: "nav-icon", style: `color: ${color}` }, icon(iconName)), el("span", { className: "nav-label" }, label), trailing));
+  // Sections start open; closing one is remembered, like the app.
+  const collapsed = new Set(prefs.sidebarCollapsed ?? []);
+  const section = (title, trailing) => {
+    const open = !collapsed.has(title);
+    list.append(el("li", { className: "section" }, el("button", {
+      type: "button", className: "section-toggle", "aria-expanded": String(open),
+      onClick: () => {
+        const next = new Set(collapsed);
+        if (open) next.add(title); else next.delete(title);
+        prefs.sidebarCollapsed = [...next];
+        localStorage.setItem(prefsKey, JSON.stringify(prefs));
+        renderSidebar();
+        renderPage({ keepScroll: true });
+      },
+    }, el("span", {}, title), icon("chevron", `icon chevron ${open ? "open" : "closed"}`), el("span", { className: "spacer" }), trailing)));
+    return open;
+  };
 
   list.append(navButton("dashboard", "Dashboard", "dashboard", colors.accent));
   list.append(navButton("all", "All Transactions", "list", colors.allTransactions));
-  list.append(navButton("liabilities", "Liabilities", "credit", colors.liabilities));
-  list.append(navButton("recurring", "Recurring", "repeat", colors.recurring));
-  list.append(navButton("forecast", "Balance Forecast", "trend", colors.forecast));
-  list.append(navButton("events", "Upcoming Events", "gift", colors.events));
-  list.append(navButton("insights", "Insights", "chart", colors.insights));
-  list.append(navButton("trends", "Trends", "barAxis", colors.trends));
+  for (const { title, entries } of sidebarSections) {
+    const available = entries.filter(([key]) => routes[key]);
+    if (!available.length) continue;
+    if (!section(title)) continue;
+    for (const [key, label, iconName, color] of available) list.append(navButton(key, label, iconName, colors[color]));
+  }
+  const route = currentRoute();
   for (const group of groups) {
-    const accounts = model.openAccounts.filter((a) => groupKey(a) === group.key);
+    // $0 cards follow Hide $0 Credit Cards, unless one is open.
+    const accounts = model.openAccounts.filter((a) => groupKey(a) === group.key
+      && !(prefs.hideZeroCards && isZeroBalanceCard(model, a) && route.account !== a));
     if (!accounts.length) continue;
-    list.append(el("li", { className: "section" }, group.title));
+    const total = accounts.reduce((sum, a) => sum + model.balance(a).cleared, 0);
+    if (!section(group.title, amount(total, "nav-amount section-total"))) continue;
     for (const account of accounts) {
       list.append(navButton(`account:${account.id}`, account.title, kindIcons[account.kind], colors[group.key],
         amount(model.balance(account).cleared, "nav-amount")));
     }
+  }
+  for (const button of list.querySelectorAll("[data-route]")) {
+    button.setAttribute("aria-current", button.dataset.route === (route.nav ?? route.key) ? "page" : "false");
   }
 }
 

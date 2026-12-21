@@ -78,6 +78,8 @@ const paths = {
   bellSlash: "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0M4 4l16 16",
   estimated: "M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5",
   calendar: "M4 6h16v14H4zM4 10h16M8 3.5v4M16 3.5v4",
+  target: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2",
+  pie: "M12 3v9h9M12 3a9 9 0 1 0 9 9",
   barAxis: "M4 4v16h16M8.5 16v-4M12.5 16V8M16.5 16v-6",
 };
 
@@ -106,6 +108,9 @@ export const colors = {
   liabilities: "var(--orange)",
   recurring: "var(--teal)",
   forecast: "var(--blue)",
+  goals: "var(--mint)",
+  budget: "var(--purple)",
+  business: "var(--brown)",
   events: "var(--pink)",
   insights: "var(--indigo)",
   trends: "var(--red)",

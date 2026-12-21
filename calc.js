@@ -871,6 +871,49 @@ export function duration(months) {
   return parts.join(", ");
 }
 
+// MARK: Savings goals (GoalProgress)
+
+/// Where a goal stands: what's left, what to set aside each month to be ready by its date, and
+/// whether it's on track. status: funded, onTrack, behind (with behindCents), noDate, pastDue.
+export function goalProgress(goal, day = today()) {
+  const targetDate = goal.targetDate ? normalize(goal.targetDate) : null;
+  // Saving started the previous year's date for a yearly goal, else when it was made.
+  const startDate = goal.repeatsYearly && targetDate
+    ? normalize(new Date(targetDate.getFullYear() - 1, targetDate.getMonth(), Math.min(targetDate.getDate(), daysInMonth(new Date(targetDate.getFullYear() - 1, targetDate.getMonth(), 1)))))
+    : normalize(goal.createdAt ?? day);
+  const remainingCents = Math.max(goal.targetCents - goal.savedCents, 0);
+  const fraction = goal.targetCents > 0 ? Math.min(goal.savedCents / goal.targetCents, 1) : 0;
+  // Whole months until the date, counting this one; at least 1.
+  let monthsLeft = null;
+  if (targetDate) {
+    let months = (targetDate.getFullYear() - day.getFullYear()) * 12 + targetDate.getMonth() - day.getMonth();
+    if (months > 0 && targetDate.getDate() < day.getDate()) months -= 1;
+    if (months < 0 && targetDate.getDate() > day.getDate()) months += 1;
+    monthsLeft = Math.max(months + 1, 1);
+  }
+  let monthlyNeededCents;
+  if (monthsLeft == null || remainingCents <= 0) monthlyNeededCents = remainingCents > 0 ? null : 0;
+  else monthlyNeededCents = Math.floor((remainingCents + monthsLeft - 1) / monthsLeft);
+  let expectedByNowCents = null;
+  if (targetDate && targetDate > startDate) {
+    const total = targetDate - startDate;
+    const elapsed = Math.min(Math.max(day - startDate, 0), total);
+    expectedByNowCents = round((goal.targetCents * elapsed) / total);
+  }
+  let status;
+  let behindCents = 0;
+  if (goal.savedCents >= goal.targetCents && goal.targetCents > 0) status = "funded";
+  else if (!targetDate) status = "noDate";
+  else if (targetDate < day) status = "pastDue";
+  else if (expectedByNowCents == null) status = "onTrack";
+  else {
+    // Within 5% of the target counts as on track.
+    const shortfall = expectedByNowCents - goal.savedCents;
+    if (shortfall > Math.max(Math.trunc(goal.targetCents / 20), 100)) { status = "behind"; behindCents = shortfall; } else status = "onTrack";
+  }
+  return { remainingCents, fraction, monthsLeft, monthlyNeededCents, expectedByNowCents, status, behindCents };
+}
+
 // MARK: Events (EventCountdown, NotificationScheduler.nextOccurrence)
 
 export function eventCountdowns(model) {
