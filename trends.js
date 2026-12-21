@@ -37,10 +37,14 @@ export function trendsPage({ model, view, setView, prefs, setPref }) {
 /// The vendor to chart, with suggestions from the payees used most. It applies when a
 /// suggestion is chosen or Return is pressed, like the app's field.
 function vendorField(model, vendor, setView) {
-  const list = el("datalist", { id: "payee-list" }, payeeNames(model).slice(0, 400).map((name) => el("option", { value: name })));
+  const names = payeeNames(model).slice(0, 400);
+  const known = new Set(names.map((n) => n.toLowerCase()));
+  const list = el("datalist", { id: "payee-list" }, names.map((name) => el("option", { value: name })));
   const input = el("input", { type: "search", id: "trends-vendor", list: "payee-list", placeholder: "Type a vendor name", value: vendor, "aria-label": "Vendor" });
-  const apply = () => { if (input.value.trim() !== vendor) setView({ vendor: input.value.trim() }, { keepScroll: true }); };
+  const apply = () => { if (input.value.trim() !== vendor) setView({ vendor: input.value.trim() }, { keepScroll: true, keepFocus: "trends-vendor" }); };
   input.addEventListener("change", apply);
+  // Choosing a suggestion fills in a whole payee name; chart it right away.
+  input.addEventListener("input", () => { if (known.has(input.value.trim().toLowerCase())) apply(); });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
   return el("label", { className: "search vendor-field" }, badge("bag", "var(--gray)", 22), input, list);
 }

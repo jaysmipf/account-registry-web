@@ -525,6 +525,25 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .budget-status { min-width: 90px; text-align: right; }
 .budget-status.over { color: var(--negative); font-weight: 600; }
 
+/* Loading frame */
+.loading-frame { display: flex; flex-direction: column; gap: 16px; }
+.loading-card { gap: 10px; }
+.loading-title { display: flex; align-items: center; gap: 10px; }
+.progress-track { height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; position: relative; }
+.progress-track span { display: block; height: 100%; width: 2%; border-radius: 4px; background: var(--accent); transition: width 0.3s ease; }
+.progress-track.indeterminate span { width: 30%; position: absolute; animation: slide 1.4s ease-in-out infinite; }
+@keyframes slide { from { left: -30%; } to { left: 100%; } }
+.skeleton-card, .skeleton-row {
+  background: linear-gradient(90deg, var(--fill) 0%, color-mix(in srgb, var(--fill) 40%, transparent) 50%, var(--fill) 100%);
+  background-size: 200% 100%; animation: shimmer 1.6s ease-in-out infinite;
+}
+.skeleton-card { height: 140px; border-radius: var(--corner-card); }
+.skeleton-card.hero-skeleton { height: 230px; background-color: color-mix(in srgb, var(--accent) 18%, transparent); }
+.skeleton-card.tall { height: 260px; }
+.skeleton-row { list-style: none; height: 14px; width: var(--w); border-radius: 7px; margin: 12px 10px; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton-card, .skeleton-row, .progress-track.indeterminate span { animation: none; } }
+
 /* Phone and narrow windows: the sidebar becomes a drawer, and registers move details under the name */
 @media (max-width: 760px) {
   .layout { grid-template-columns: minmax(0, 1fr); }

@@ -3,7 +3,7 @@
 // Nothing is ever written to iCloud, and nothing is saved in the browser but display choices.
 
 import { config } from "./config.js";
-import { fetchSources } from "./cloud.js";
+import { CloudLoader } from "./cloud.js";
 import { buildHousehold, groups } from "./records.js";
 import { analyze, isZeroBalanceCard } from "./calc.js";
 import { el, amount, icon, colors, kindIcons } from "./ui.js";
@@ -134,6 +134,7 @@ async function signedIn(user) {
     // Nothing stays behind for the next person on this computer.
     state.model = null;
     state.views = {};
+    loader = null;
     $("page").replaceChildren();
     $("account-list").replaceChildren();
     showAccount("");
@@ -170,26 +171,78 @@ function showSignInError(message) {
 
 // MARK: Loading
 
+/// Where loading from iCloud left off, in memory only; a refresh reads just the changes.
+let loader = null;
+/// How many items the last full load read: a single number, so the first load's progress bar
+/// can show "of about 21,000". No financial details are saved.
+const itemCountKey = "accountRegistryItemCount";
+
 async function load() {
+  if (!loader) loader = new CloudLoader(container);
+  const isFirstLoad = !state.model;
   hideError();
-  setStatus("Loading from iCloud…");
-  $("page").replaceChildren(el("div", { className: "loading" }, el("div", { className: "spinner" }), "Loading your accounts from iCloud…"));
+  $("refresh").disabled = true;
+  if (isFirstLoad) showLoadingFrame();
+  else setStatus("Updating…");
+  const expected = Number(localStorage.getItem(itemCountKey)) || 0;
   try {
-    const sources = await fetchSources(container, (count) => setStatus(`Loading… ${count.toLocaleString()} items`));
-    useSources(sources);
+    const sources = await loader.load((count) => {
+      if (isFirstLoad) updateLoadingFrame(count, expected);
+      else setStatus(`Updating… ${count.toLocaleString()} changes`);
+    });
+    if (isFirstLoad) {
+      localStorage.setItem(itemCountKey, String(sources.reduce((n, s) => n + s.records.length, 0)));
+    }
+    useSources(sources, { keepViews: !isFirstLoad });
     setStatus(`Updated ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
   } catch (error) {
     setStatus("");
-    $("page").replaceChildren();
-    showError("Couldn't load your data from iCloud", error);
+    // A refresh that fails leaves what's already showing in place.
+    if (isFirstLoad) $("page").replaceChildren();
+    showError(isFirstLoad ? "Couldn't load your data from iCloud" : "Couldn't update from iCloud", error);
+  } finally {
+    $("refresh").disabled = false;
   }
 }
 
-function useSources(sources) {
+/// The page's outline while the first load runs: placeholder sidebar rows and cards, and a
+/// progress bar, so there's something to look at during a long download.
+function showLoadingFrame() {
+  $("page-title").textContent = "Loading…";
+  const list = $("account-list");
+  list.replaceChildren(...[0, 1, 2, 3, 4, 5, 6, 7].map((i) =>
+    el("li", { className: "skeleton-row", style: `--w: ${[70, 85, 60, 75, 55, 80, 65, 72][i]}%` })));
+  $("page").replaceChildren(el("div", { className: "loading-frame", "aria-busy": "true" },
+    el("section", { className: "card loading-card" },
+      el("div", { className: "loading-title" }, el("div", { className: "spinner" }), el("strong", {}, "Loading your accounts from iCloud")),
+      el("div", { className: "progress-track" }, el("span", { id: "load-progress" })),
+      el("p", { className: "caption", id: "load-count", role: "status" }, "Connecting…"),
+      el("p", { className: "caption" }, "The first load reads every transaction. Refresh after that only reads what changed.")),
+    el("div", { className: "skeleton-card hero-skeleton" }),
+    el("div", { className: "skeleton-card" }),
+    el("div", { className: "dashboard-columns" }, el("div", { className: "skeleton-card tall" }), el("div", { className: "skeleton-card tall" }))));
+}
+
+function updateLoadingFrame(count, expected) {
+  const label = $("load-count");
+  const bar = $("load-progress");
+  if (!label || !bar) return;
+  if (expected > 0) {
+    bar.style.width = `${Math.min(count / expected, 0.98) * 100}%`;
+    label.textContent = `${count.toLocaleString()} of about ${expected.toLocaleString()} items`;
+  } else {
+    // No estimate the very first time: a bar that keeps moving, and the count so far.
+    bar.parentElement.classList.add("indeterminate");
+    label.textContent = `${count.toLocaleString()} items so far`;
+  }
+}
+
+function useSources(sources, { keepViews = false } = {}) {
   const household = buildHousehold(sources);
   state.model = household ? analyze(household) : null;
-  state.views = {};
-  render();
+  if (!keepViews) state.views = {};
+  renderSidebar();
+  renderPage({ keepScroll: keepViews });
 }
 
 $("refresh").addEventListener("click", () => (isSample ? useSources(sampleSources()) : load()));
@@ -288,7 +341,18 @@ function renderPage(options = {}) {
     payoff: () => payoffPage({ model, prefs, setPref, go }),
   };
   if (route.key.startsWith("liability:")) pages[route.key] = () => liabilityDetailPage({ model, account: route.account, prefs, go });
-  page.replaceChildren((pages[route.key] ?? (() => registerPage({ model, account: route.account ?? null, view, setView })))());
+  try {
+    page.replaceChildren((pages[route.key] ?? (() => registerPage({ model, account: route.account ?? null, view, setView })))());
+  } catch (error) {
+    // A page that can't be drawn says so, instead of leaving the last page on screen.
+    console.error(`Couldn't show ${route.title}`, error);
+    page.replaceChildren(el("section", { className: "card empty" },
+      el("h3", {}, `${route.title} couldn’t be shown`),
+      el("p", { className: "muted" }, "Something in the data or the website tripped it up. Try Refresh, or choose another page."),
+      el("p", { className: "caption" }, String(error?.message ?? error))));
+    // Start this page fresh next time, in case a remembered choice caused it.
+    delete state.views[route.key];
+  }
   if (options.keepScroll) window.scrollTo(0, scroll);
   if (options.keepFocus) {
     const field = document.getElementById(options.keepFocus);

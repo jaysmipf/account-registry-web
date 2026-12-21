@@ -7,7 +7,8 @@ export function el(tag, props = {}, ...children) {
   for (const [key, value] of Object.entries(props)) {
     if (value == null || value === false) continue;
     if (key.startsWith("on")) node.addEventListener(key.slice(2).toLowerCase(), value);
-    else if (key in node) node[key] = value;
+    // Some properties can only be read (an input's list, for one); those are set as attributes.
+    else if (key in node && isWritable(node, key)) node[key] = value;
     else node.setAttribute(key, value);
   }
   for (const child of children.flat()) {
@@ -15,6 +16,15 @@ export function el(tag, props = {}, ...children) {
     node.append(child instanceof Node ? child : document.createTextNode(String(child)));
   }
   return node;
+}
+
+/// Whether a property of an element can be assigned (it has a setter or is a plain value).
+function isWritable(node, key) {
+  for (let proto = node; proto; proto = Object.getPrototypeOf(proto)) {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, key);
+    if (descriptor) return Boolean(descriptor.set) || descriptor.writable === true;
+  }
+  return true;
 }
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
