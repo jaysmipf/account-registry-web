@@ -179,6 +179,7 @@ function household(byType, ledgerRecord, isShared) {
     date: date(record, "date"),
     kind: text(record, "kindRaw") || "specialDay",
     includesYear: bool(record, "includesYear"),
+    remind: bool(record, "remind"),
   }));
 
   const sortedAccounts = [...accounts.values()].sort((a, b) => compareNames(a.name, b.name));

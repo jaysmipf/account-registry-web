@@ -15,7 +15,7 @@ export function dashboardPage({ model, openAccount, openPage, prefs, setPref }) 
     balancesCard(model, openAccount, prefs, setPref),
     el("div", { className: "dashboard-columns" },
       upcomingCard(model, () => openPage("recurring")),
-      el("div", { className: "dashboard-stack" }, lowCard, eventsCard(model))));
+      el("div", { className: "dashboard-stack" }, lowCard, eventsCard(model, () => openPage("events")))));
 }
 
 // MARK: Net worth
@@ -243,10 +243,10 @@ function upcomingCard(model, openRecurring) {
     items.length > 10 ? el("p", { className: "caption" }, `${items.length - 10} more in the next three weeks`) : null);
 }
 
-function eventsCard(model) {
+function eventsCard(model, openEvents) {
   const countdowns = eventCountdowns(model);
   const eventIcons = { birthday: "gift", anniversary: "heart", specialDay: "star" };
-  return card({ title: "Upcoming Events", iconName: "gift", color: colors.events },
+  return card({ title: "Upcoming Events", iconName: "gift", color: colors.events, action: { title: "See All", onClick: openEvents } },
     countdowns.length === 0 ? el("p", { className: "muted" }, "Birthdays and anniversaries added in the app count down here.") : null,
     countdowns.slice(0, 8).map((c) => el("div", { className: "item-row" },
       el("span", { className: "event-icon" }, icon(eventIcons[c.event.kind] ?? "star")),

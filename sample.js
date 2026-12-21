@@ -93,7 +93,7 @@ export function sampleSources() {
   recurring(null, checking, -300_00, 25, null, { transferAccount: savings, typeRaw: "transfer" });
 
   const event = (name, month, day, kind, year = 2000, includesYear = 0) =>
-    add("UpcomingEvent", { ledger, name, date: noon(year, month, day), kindRaw: kind, includesYear });
+    add("UpcomingEvent", { ledger, name, date: noon(year, month, day), kindRaw: kind, includesYear, remind: includesYear });
   const soon = addDays(today(), 6);
   event("Alex’s Birthday", soon.getMonth(), soon.getDate(), "birthday", 1988, 1);
   event("Anniversary", (today().getMonth() + 2) % 12, 14, "anniversary", 2012, 1);

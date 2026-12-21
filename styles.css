@@ -452,6 +452,14 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .order-number { width: 22px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; align-self: flex-start; padding-top: 1px; }
 .payoff-order .list-row + .list-row { border-top: 0.5px solid var(--border); }
 
+/* Upcoming Events */
+.next-event { flex-direction: row; align-items: center; gap: 14px; }
+.next-event-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.next-event-count { display: flex; flex-direction: column; align-items: center; min-width: 70px; color: var(--pink); font-family: ui-rounded, -apple-system, sans-serif; }
+.count-number { font-size: 2.5rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.count-unit { font-size: 0.8rem; font-weight: 600; }
+.count-today { font-size: 1.5rem; font-weight: 700; }
+
 /* Phone and narrow windows: the sidebar becomes a drawer, and registers move details under the name */
 @media (max-width: 760px) {
   .layout { grid-template-columns: minmax(0, 1fr); }

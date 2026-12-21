@@ -14,6 +14,7 @@ import { forecastPage } from "./forecast.js";
 import { insightsPage } from "./insights.js";
 import { trendsPage } from "./trends.js";
 import { liabilitiesPage, liabilityDetailPage, payoffPage } from "./liabilities.js";
+import { eventsPage } from "./events.js";
 import { sampleSources } from "./sample.js";
 
 const $ = (id) => document.getElementById(id);
@@ -217,6 +218,7 @@ function currentRoute() {
   if (page === "transactions") return { key: "all", title: "All Transactions" };
   if (page === "recurring") return { key: "recurring", title: "Recurring" };
   if (page === "forecast") return { key: "forecast", title: "Balance Forecast" };
+  if (page === "events") return { key: "events", title: "Upcoming Events" };
   if (page === "insights") return { key: "insights", title: "Insights" };
   if (page === "trends") return { key: "trends", title: "Trends" };
   return { key: "dashboard", title: "Dashboard" };
@@ -229,7 +231,7 @@ function go(hash) {
 }
 
 /// The addresses of the sidebar's pages.
-const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities" };
+const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events" };
 
 const openAccount = (account) => go(`#/account/${encodeURIComponent(account.id)}`);
 
@@ -269,6 +271,7 @@ function renderPage(options = {}) {
     dashboard: () => dashboardPage({ model, openAccount, openPage: (key) => go(routes[key]), prefs, setPref }),
     recurring: () => recurringPage({ model, view, setView, prefs, setPref }),
     forecast: () => forecastPage({ model, prefs, setPref }),
+    events: () => eventsPage({ model, view, setView }),
     insights: () => insightsPage({ model, view, setView, prefs, setPref }),
     trends: () => trendsPage({ model, view, setView, prefs, setPref }),
     liabilities: () => liabilitiesPage({ model, prefs, setPref, go }),
@@ -300,6 +303,7 @@ function renderSidebar() {
   list.append(navButton("liabilities", "Liabilities", "credit", colors.liabilities));
   list.append(navButton("recurring", "Recurring", "repeat", colors.recurring));
   list.append(navButton("forecast", "Balance Forecast", "trend", colors.forecast));
+  list.append(navButton("events", "Upcoming Events", "gift", colors.events));
   list.append(navButton("insights", "Insights", "chart", colors.insights));
   list.append(navButton("trends", "Trends", "barAxis", colors.trends));
   for (const group of groups) {
