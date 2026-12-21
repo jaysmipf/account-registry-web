@@ -20,9 +20,14 @@ build step: edit the files and push.
    Items by type with collapsible sections. Balance Forecast for Checking, Savings, or Credit
    Cards over 4–13 weeks: each account's today and lowest, the week-by-week calendar (click a
    day for its transactions) on wide screens, and the chart and day list on narrow ones.
-3. **Next screens, one at a time:** Budget, Insights, Trends, Liabilities and Payoff Plan,
-   Savings Goals, Upcoming Events, Business Expense.
-4. **Later: read/write**, starting with adding a transaction. Records must be written the way
+3. **Done: Insights and Trends.** Insights with the app's filters (period, accounts, category
+   groups, vendor, transfers, pending): cash flow, spending by group (donut), change from the
+   period before, top vendors and categories, income, and the Cash Out and Cash In tables.
+   Trends for all spending, a vendor, or a category group over 12, 24, or 36 months, with the
+   average, trend line, highest and lowest months, and each month's change.
+4. **Next screens, one at a time:** Liabilities and Payoff Plan, Savings Goals, Upcoming Events,
+   Business Expense, and Budget last.
+5. **Later: read/write**, starting with adding a transaction. Records must be written the way
    Core Data's iCloud sync expects (every `CD_` field, `CD_entityName`), so this waits until
    the view-only site has been reliable for a while.
 
@@ -50,7 +55,7 @@ build step: edit the files and push.
   recurring items, and events; picks the household like the app (shared first).
 - `calc.js`: the app's calculations, each naming the Swift type it copies. **When a rule
   changes in the app, change it here too.**
-- `dashboard.js`, `register.js`, `recurring.js`, `forecast.js`: the pages.
+- `dashboard.js`, `register.js`, `recurring.js`, `forecast.js`, `insights.js`, `trends.js`: the pages.
 - `ui.js`: elements, amounts, line icons standing in for SF Symbols, cards.
 - `dates.js`: day-based dates (the app's `DayDate`).
 - `sample.js`: made-up records for `?sample`.

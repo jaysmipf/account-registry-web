@@ -303,31 +303,13 @@ export function countdownText(daysUntil) {
   return `In ${daysUntil} days`;
 }
 
-// MARK: This month (ActivityRow, InsightsReport, BudgetReport)
-
-/// Transactions in [start, end) flattened for reports: a split counts each part in its own
-/// category. Transfers and categories left out of the budget are marked as transfers.
-function activity(model, start, end) {
-  const rows = [];
-  for (const t of model.transactions) {
-    if (t.date < start || t.date >= end) continue;
-    const row = (cents, category) => ({
-      amountCents: cents,
-      category,
-      isCleared: t.isCleared,
-      isTransfer: t.peer != null || (category?.excludeFromBudget ?? false),
-    });
-    if (t.splits.length === 0) rows.push(row(t.amountCents, t.category));
-    else for (const split of t.splits) rows.push(row(split.amountCents, split.category));
-  }
-  return rows;
-}
+// MARK: This month (InsightsReport, BudgetReport)
 
 /// This month, cleared only, transfers left out: cash in and out, and the expense budget.
 export function thisMonth(model) {
   const start = startOfMonth(new Date());
   const end = addMonths(start, 1);
-  const rows = activity(model, start, end).filter((r) => r.isCleared && !r.isTransfer);
+  const rows = activityRows(model, { start, end }, false).filter((r) => r.isCleared && !r.isTransfer);
   const cashIn = rows.filter((r) => r.amountCents > 0).reduce((s, r) => s + r.amountCents, 0);
   const cashOut = -rows.filter((r) => r.amountCents < 0).reduce((s, r) => s + r.amountCents, 0);
 
@@ -344,6 +326,216 @@ export function thisMonth(model) {
     expenseActual -= totals.get(category) ?? 0;
   }
   return { start, cashIn, cashOut, net: cashIn - cashOut, expenseBudget, expenseActual };
+}
+
+// MARK: Report periods (ReportPeriod)
+
+export const reportPeriods = [
+  { key: "thisMonth", title: "This Month", comparison: "vs. Previous Month" },
+  { key: "lastMonth", title: "Last Month", comparison: "vs. Previous Month" },
+  { key: "nextMonth", title: "Next Month", comparison: "vs. Previous Month" },
+  { key: "thisQuarter", title: "This Quarter", comparison: "vs. Previous Quarter" },
+  { key: "lastQuarter", title: "Last Quarter", comparison: "vs. Previous Quarter" },
+  { key: "thisYear", title: "This Year", comparison: "vs. Previous 12 Months" },
+  { key: "lastYear", title: "Last Year", comparison: "vs. Previous 12 Months" },
+  { key: "last12Months", title: "Last 12 Months", comparison: "vs. Previous 12 Months" },
+];
+
+/// Start (inclusive) and end (exclusive) of a period.
+export function periodInterval(key, now = new Date()) {
+  const month = startOfMonth(now);
+  const year = new Date(now.getFullYear(), 0, 1);
+  const quarter = addMonths(month, -(now.getMonth() % 3));
+  switch (key) {
+    case "lastMonth": return { start: addMonths(month, -1), end: month };
+    case "nextMonth": return { start: addMonths(month, 1), end: addMonths(month, 2) };
+    case "thisQuarter": return { start: quarter, end: addMonths(quarter, 3) };
+    case "lastQuarter": return { start: addMonths(quarter, -3), end: quarter };
+    case "thisYear": return { start: year, end: addMonths(year, 12) };
+    case "lastYear": return { start: addMonths(year, -12), end: year };
+    case "last12Months": return { start: addMonths(month, -11), end: addMonths(month, 1) };
+    default: return { start: month, end: addMonths(month, 1) };
+  }
+}
+
+/// Months in an interval as yyyymm keys.
+export function monthsIn({ start, end }) {
+  const keys = [];
+  for (let cursor = start; cursor < end && keys.length < 240; cursor = addMonths(cursor, 1)) keys.push(monthKey(cursor));
+  return keys;
+}
+
+/// The period of the same length just before this one, for comparisons.
+export function previousInterval(key, now = new Date()) {
+  const current = periodInterval(key, now);
+  return { start: addMonths(current.start, -monthsIn(current).length), end: current.start };
+}
+
+// MARK: Activity for reports (ActivityRow.fetch)
+
+/// Transactions in [start, end) flattened for reports (a split counts each part in its own
+/// category), plus recurring occurrences not yet in a register when `includeEstimates` is on
+/// and the interval reaches into the future. Transfers and categories left out of the budget
+/// are marked as transfers: moving money, not earning or spending it.
+export function activityRows(model, { start, end }, includeEstimates) {
+  const rows = [];
+  for (const t of model.transactions) {
+    if (t.date < start || t.date >= end) continue;
+    const row = (cents, category) => ({
+      date: t.date,
+      amountCents: cents,
+      payee: t.payee,
+      category,
+      categoryName: category?.fullName ?? "Uncategorized",
+      group: category?.group ?? "Uncategorized",
+      account: t.account,
+      isEstimated: false,
+      isCleared: t.isCleared,
+      isTransfer: t.peer != null || (category?.excludeFromBudget ?? false),
+    });
+    if (t.splits.length === 0) rows.push(row(t.amountCents, t.category));
+    else for (const split of t.splits) rows.push(row(split.amountCents, split.category));
+  }
+  if (!includeEstimates || end <= new Date()) return rows;
+  const lastDay = new Date(end - 1000);
+  for (const item of model.recurring) {
+    if (!item.isActive || item.transferAccount) continue;
+    for (const date of occurrences(item, lastDay)) {
+      if (date < start) continue;
+      rows.push({
+        date, amountCents: amountOn(model, item, date), payee: item.payee,
+        category: item.category, categoryName: item.category?.fullName ?? "Uncategorized",
+        group: item.category?.group ?? "Uncategorized", account: item.account,
+        isEstimated: true, isCleared: false, isTransfer: item.category?.excludeFromBudget ?? false,
+      });
+    }
+  }
+  return rows;
+}
+
+// MARK: Insights (InsightsFilter, InsightsReport)
+
+/// filter: { period, accounts: Set of account ids, groups: Set, vendor, includeTransfers, includePending }
+export function insightsReport(model, filter) {
+  const vendor = (filter.vendor ?? "").trim().toLowerCase();
+  const matches = (row) => {
+    if (!filter.includeTransfers && row.isTransfer) return false;
+    if (!filter.includePending && !row.isCleared) return false;
+    if (filter.accounts.size && !(row.account && filter.accounts.has(row.account.id))) return false;
+    if (filter.groups.size && !filter.groups.has(row.group)) return false;
+    if (vendor && !row.payee.toLowerCase().includes(vendor)) return false;
+    return true;
+  };
+  const interval = periodInterval(filter.period);
+  const rows = activityRows(model, interval, filter.includePending).filter(matches);
+  const previous = activityRows(model, previousInterval(filter.period), filter.includePending).filter(matches);
+  const outflows = rows.filter((r) => r.amountCents < 0);
+  const inflows = rows.filter((r) => r.amountCents > 0);
+  const sum = (list) => list.reduce((s, r) => s + r.amountCents, 0);
+
+  const totals = (list, key) => {
+    const byKey = new Map();
+    for (const row of list) byKey.set(key(row), (byKey.get(key(row)) ?? 0) + row.amountCents);
+    return [...byKey].map(([name, cents]) => ({ name, cents: Math.abs(cents) })).filter((t) => t.cents > 0).sort((a, b) => b.cents - a.cents);
+  };
+  const lines = (list) => {
+    const byKey = new Map();
+    for (const row of list) {
+      const key = `${row.payee}|${row.categoryName}`;
+      const line = byKey.get(key) ?? { vendor: row.payee, category: row.categoryName, cents: 0, count: 0 };
+      line.cents += row.amountCents;
+      line.count += 1;
+      byKey.set(key, line);
+    }
+    return [...byKey.values()].map((l) => ({ ...l, cents: Math.abs(l.cents) }))
+      .sort((a, b) => (a.category < b.category ? -1 : a.category > b.category ? 1 : b.cents - a.cents));
+  };
+  const spendByGroup = (list) => {
+    const result = new Map();
+    for (const row of list) if (row.amountCents < 0) result.set(row.group, (result.get(row.group) ?? 0) - row.amountCents);
+    return result;
+  };
+  const current = spendByGroup(rows);
+  const before = spendByGroup(previous);
+  const changes = [...new Set([...current.keys(), ...before.keys()])]
+    .map((group) => ({ group, currentCents: current.get(group) ?? 0, previousCents: before.get(group) ?? 0 }))
+    .map((c) => ({ ...c, deltaCents: c.currentCents - c.previousCents }))
+    .sort((a, b) => compareNames(a.group, b.group));
+
+  const cashOutCents = -sum(outflows);
+  const cashInCents = sum(inflows);
+  return {
+    interval,
+    cashOutCents,
+    cashInCents,
+    netCents: cashInCents - cashOutCents,
+    spendingByGroup: totals(outflows, (r) => r.group),
+    incomeByCategory: totals(inflows, (r) => r.categoryName),
+    topVendors: totals(outflows, (r) => r.payee).slice(0, 10),
+    topCategories: totals(outflows, (r) => r.categoryName).slice(0, 10),
+    changes,
+    debits: lines(outflows),
+    credits: lines(inflows),
+  };
+}
+
+/// Category groups, A to Z, for the filters.
+export function categoryGroups(model) {
+  return [...new Set(model.categories.map((c) => c.group).filter(Boolean))].sort(compareNames);
+}
+
+/// Payees, most used first, for the vendor field's suggestions.
+export function payeeNames(model) {
+  const counts = new Map();
+  for (const t of model.transactions) {
+    const name = t.payee.trim();
+    if (name && !t.peer) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+}
+
+// MARK: Trends (SpendingTrend)
+
+/// Spending (money out) per month over the last `months` months, including this one.
+/// subject: { kind: "all" } | { kind: "vendor", name } | { kind: "group", name }
+export function spendingTrend(model, { subject, months, includeTransfers, includePending }) {
+  const thisMonth = startOfMonth(new Date());
+  const interval = { start: addMonths(thisMonth, -(months - 1)), end: addMonths(thisMonth, 1) };
+  const name = subject.name?.toLowerCase();
+  const rows = activityRows(model, interval, includePending).filter((row) => {
+    if (!includeTransfers && row.isTransfer) return false;
+    if (!includePending && !row.isCleared) return false;
+    if (subject.kind === "vendor") return row.payee.toLowerCase() === name;
+    if (subject.kind === "group") return row.group === subject.name;
+    return true;
+  });
+  const byMonth = new Map();
+  for (const row of rows) {
+    if (row.amountCents < 0) byMonth.set(monthKey(row.date), (byMonth.get(monthKey(row.date)) ?? 0) - row.amountCents);
+  }
+  const list = monthsIn(interval).map((key) => ({ date: noon(Math.floor(key / 100), (key % 100) - 1, 1), cents: byMonth.get(key) ?? 0 }));
+  const total = list.reduce((s, m) => s + m.cents, 0);
+  let maximum = null;
+  let minimum = null;
+  for (const m of list) {
+    if (!maximum || m.cents > maximum.cents) maximum = m;
+    if (!minimum || m.cents < minimum.cents) minimum = m;
+  }
+  // Least-squares line through the monthly totals, for the trend overlay.
+  let trendLine = null;
+  if (list.length > 1) {
+    const ys = list.map((m) => m.cents);
+    const n = ys.length;
+    const meanX = (n - 1) / 2;
+    const meanY = total / n;
+    let numerator = 0;
+    let denominator = 0;
+    ys.forEach((y, x) => { numerator += (x - meanX) * (y - meanY); denominator += (x - meanX) ** 2; });
+    const slope = denominator === 0 ? 0 : numerator / denominator;
+    const intercept = meanY - slope * meanX;
+    trendLine = { start: intercept, end: intercept + slope * (n - 1) };
+  }
+  return { months: list, averageCents: list.length ? Math.trunc(total / list.length) : 0, maximum, minimum, trendLine };
 }
 
 // MARK: Balance forecast (BalanceForecast)

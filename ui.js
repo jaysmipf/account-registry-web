@@ -77,6 +77,7 @@ const paths = {
   bell: "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0",
   estimated: "M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5",
   calendar: "M4 6h16v14H4zM4 10h16M8 3.5v4M16 3.5v4",
+  barAxis: "M4 4v16h16M8.5 16v-4M12.5 16V8M16.5 16v-6",
 };
 
 export function icon(name, className = "icon") {
@@ -105,6 +106,7 @@ export const colors = {
   forecast: "var(--blue)",
   events: "var(--pink)",
   insights: "var(--indigo)",
+  trends: "var(--red)",
   alert: "var(--red)",
   cash: "var(--green)",
   credit: "var(--orange)",
@@ -167,3 +169,57 @@ export function statusIcon(status) {
   }[status];
   return el("span", { className: `status-icon ${className}`, title: label }, icon(name), el("span", { className: "visually-hidden" }, label));
 }
+
+// MARK: Filter controls (the app's filter bar chips)
+
+/// A menu of choices, like the app's FilterChip with a picker.
+export function selectChip(label, options, value, onChange) {
+  return el("label", { className: "select" }, el("span", { className: "visually-hidden" }, label),
+    el("select", { onChange: (e) => onChange(e.target.value) },
+      options.map((o) => el("option", { value: o.value, selected: String(o.value) === String(value) }, o.title))));
+}
+
+/// An on/off chip (ToggleChip).
+export function toggleChip(title, isOn, onChange) {
+  return el("button", { type: "button", className: `chip-toggle ${isOn ? "on" : ""}`, "aria-pressed": String(isOn), onClick: () => onChange(!isOn) },
+    isOn ? icon("check", "icon small") : null, title);
+}
+
+let menuCount = 0;
+
+/// Choose any number of options, or all (MultiSelectChip). Changes apply when the menu closes,
+/// so several can be checked in one visit.
+export function multiSelectChip({ allTitle, noun, options, selected, onChange }) {
+  const id = `menu-${++menuCount}`;
+  const pending = new Set(selected);
+  const title = selected.size === 0 ? allTitle
+    : selected.size === 1 ? (options.find((o) => selected.has(o.id))?.name ?? allTitle) : `${selected.size} ${noun}`;
+  const boxes = options.map((option) => {
+    const box = el("input", { type: "checkbox", checked: pending.has(option.id), onChange: (e) => {
+      if (e.target.checked) pending.add(option.id); else pending.delete(option.id);
+      all.checked = pending.size === 0;
+    } });
+    return el("label", { className: "menu-option" }, box, option.dot ? el("i", { className: "legend-dot", style: `background: ${option.dot}` }) : null, option.name);
+  });
+  const all = el("input", { type: "checkbox", checked: pending.size === 0, onChange: (e) => {
+    if (e.target.checked) { pending.clear(); for (const label of boxes) label.querySelector("input").checked = false; }
+    else e.target.checked = true;
+  } });
+  const menu = el("div", { id, className: "menu-popover", popover: "auto" },
+    el("label", { className: "menu-option all" }, all, allTitle), boxes);
+  menu.addEventListener("toggle", (event) => {
+    if (event.newState !== "closed") return;
+    const changed = pending.size !== selected.size || [...pending].some((v) => !selected.has(v));
+    if (changed) onChange(new Set(pending));
+  });
+  const button = el("button", { type: "button", className: `chip-toggle ${selected.size ? "on" : ""}`, popovertarget: id }, title, icon("chevron", "icon small"));
+  button.addEventListener("click", () => queueMicrotask(() => {
+    const rect = button.getBoundingClientRect();
+    menu.style.left = `${Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8)}px`;
+    menu.style.top = `${rect.bottom + 6}px`;
+  }));
+  return el("span", {}, button, menu);
+}
+
+/// Swift's percent style: "12.5%".
+export const percent = (value, digits = 1) => `${(value * 100).toFixed(digits)}%`;
