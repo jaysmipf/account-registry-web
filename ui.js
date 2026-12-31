@@ -57,9 +57,9 @@ export function amount(cents, className = "", format = money) {
 
 export const exactAmount = (cents, className) => amount(cents, className, exactMoney);
 
-/// Saves text as a file in the browser's downloads.
-export function download(name, text) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+/// Saves text or bytes as a file in the browser's downloads.
+export function download(name, content, type = "text/csv") {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const link = el("a", { href: url, download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
@@ -117,6 +117,13 @@ const paths = {
   contrast: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 3v18M15 5.5v13M18 8v8",
   palette: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2.2-.6-1.4.3-2.8 2-2.8H18a3 3 0 0 0 3-3.5C20.5 7 16.5 3 12 3M7.5 11.5h.01M10.5 7.5h.01M15 7.5h.01",
   gradient: "M4 5h16v14H4zM4 9.5h16M4 13h16M4 16h16",
+  more: "M5.5 12h.01M12 12h.01M18.5 12h.01",
+  airplane: "M10.5 20l1.5-6-6 1.5-1.5 2.5H3l1-4-1-4h1.5L6 12.500l6 1.500-1.500-10H12l4 10h3.500a1.500 1.500 0 0 1 0 3H16l-4 6z",
+  medical: "M4 8h16v12H4zM9 8V5h6v3M12 11v6M9 14h6",
+  tools: "M14.5 6.500a4 4 0 0 0-5 5L4 17a2.100 2.100 0 0 0 3 3l5.500-5.500a4 4 0 0 0 5-5L15 12l-3-3z",
+  paw: "M12 12c-2.500 0-5 2.500-5 5 0 1.500 1 2.500 2.500 2.500 1 0 1.500-.5 2.500-.5s1.500.5 2.500.5c1.500 0 2.500-1 2.500-2.500 0-2.500-2.500-5-5-5M5.500 10v1.500M9.500 5.500V8M14.500 5.500V8M18.500 10v1.500",
+  umbrella: "M4 12a8.500 8.500 0 0 1 16 0zM12 3.500V18a2 2 0 0 1-4 0",
+  bank: "M3.500 9L12 4l8.500 5zM5.500 9v8M10 9v8M14 9v8M18.500 9v8M3.500 20h17",
   barAxis: "M4 4v16h16M8.5 16v-4M12.5 16V8M16.5 16v-6",
 };
 
@@ -263,6 +270,25 @@ export function multiSelectChip({ allTitle, noun, options, selected, onChange })
     menu.style.top = `${rect.bottom + 6}px`;
   }));
   return el("span", {}, button, menu);
+}
+
+/// A "•••" button that opens a short list of actions, like the app's swipe actions and menus.
+/// `actions` is [{ title, onClick, isDestructive, disabled }], with empty ones left out.
+export function actionMenu({ id, label, actions, disabled }) {
+  const menu = el("div", { id: `${id}-menu`, className: "menu-popover action-menu", popover: "auto" },
+    actions.filter(Boolean).map(({ title, onClick, isDestructive, disabled }) => el("button", {
+      type: "button", className: `plain-button menu-option ${isDestructive ? "destructive" : ""}`, disabled,
+      onClick: () => { menu.hidePopover(); button.focus({ preventScroll: true }); onClick(); },
+    }, title)));
+  const button = el("button", { type: "button", id, className: "row-button menu-button-small", popovertarget: menu.id, disabled, "aria-label": label, title: label }, icon("more"));
+  menu.addEventListener("toggle", (event) => {
+    if (event.newState !== "open") return;
+    const rect = button.getBoundingClientRect();
+    const isAbove = rect.bottom + 6 + menu.offsetHeight > window.innerHeight;
+    menu.style.left = `${Math.max(8, rect.right - menu.offsetWidth)}px`;
+    menu.style.top = `${isAbove ? Math.max(8, rect.top - 6 - menu.offsetHeight) : rect.bottom + 6}px`;
+  });
+  return el("span", { className: "action-menu-holder" }, button, menu);
 }
 
 /// Swift's percent style: "12.5%".

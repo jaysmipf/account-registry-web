@@ -8,10 +8,11 @@ import { ownerships, categoryKinds } from "./items.js";
 const groupOf = (account) => kinds[account.kind].group;
 
 /// A row that opens a form, with a small button beside it for a quick change.
-const manageRow = ({ id, isDimmed, lead, title, detail, trailing, onOpen, quick, isSaving }) =>
+const manageRow = ({ id, isDimmed, lead, title, detail, trailing, onOpen, quick, extra, isSaving }) =>
   el("div", { className: `list-row manage-row ${isDimmed ? "inactive" : ""}` },
     el("button", { type: "button", id: `item-open-${id}`, className: "plain-button manage-open", "aria-haspopup": "dialog", disabled: isSaving, onClick: onOpen },
       lead, el("span", { className: "manage-text" }, el("span", { className: "manage-title" }, title), el("span", { className: "caption" }, detail)), trailing),
+    extra,
     el("button", { type: "button", id: `item-quick-${id}`, className: "secondary small-button", disabled: isSaving, "aria-label": `${quick.title} ${title}`, onClick: quick.onClick }, quick.title));
 
 const listSection = (title, lead, rows) => el("section", { className: "list-section", "aria-label": title },
@@ -38,7 +39,7 @@ export function accountsPage({ model, managing }) {
       : el("div", { className: "card empty" }, "No accounts yet."));
 }
 
-export function categoriesPage({ model, view, setView, managing }) {
+export function categoriesPage({ model, view, setView, managing, openCategory }) {
   const query = (view.search ?? "").trim().toLowerCase();
   const byGroup = new Map();
   for (const category of model.categories) {
@@ -53,6 +54,7 @@ export function categoriesPage({ model, view, setView, managing }) {
       detail: [categoryKinds[category.kind] ?? "Expense", category.excludeFromBudget ? "Not budgeted" : null, category.isHidden ? "Hidden" : null,
         months ? `${months} custom month${months === 1 ? "" : "s"}` : null].filter(Boolean).join(" · "),
       trailing: category.excludeFromBudget || category.kind === "other" ? null : el("span", { className: "amount muted" }, money(category.monthlyBudgetCents)),
+      extra: el("button", { type: "button", id: `item-history-${category.id}`, className: "row-button", "aria-label": `Last 12 months of ${category.fullName}`, title: "Last 12 Months", onClick: () => openCategory(category) }, icon("chart")),
       onOpen: () => managing.openCategory(category),
       quick: { title: category.isHidden ? "Show" : "Hide", onClick: () => managing.setHidden(category, !category.isHidden) },
     });

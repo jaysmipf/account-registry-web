@@ -1,27 +1,31 @@
 // Savings Goals, like the app's: money set aside for specific things, with what to save each
 // month to be ready on time. Totals across active goals, then a card per goal; archived goals
-// fold away at the end. View only: goals are added and updated in the app.
+// fold away at the end. Clicking a goal's name opens its form (planning.js).
 
-import { el, money, badge, colors, icon, formatDate } from "./ui.js";
+import { el, money, badge, colors, icon, formatDate, actionMenu } from "./ui.js";
 import { goalProgress } from "./calc.js";
+import { goalIcon } from "./planitems.js";
 
-export function goalsPage({ model, view, setView }) {
+export function goalsPage({ model, view, setView, planning }) {
+  const card = (goal) => goalCard(goal, planning);
+  const newButton = el("button", { type: "button", id: "new-item", className: "small-button", onClick: () => planning.openGoal() }, "New Goal");
   const active = model.goals.filter((g) => !g.isArchived);
   const archived = model.goals.filter((g) => g.isArchived);
   const page = el("div", { className: "report" });
   if (model.goals.length === 0) {
     page.append(el("section", { className: "card empty" }, el("h3", {}, "No Savings Goals"),
-      el("p", {}, "Goals added in the app appear here, with what to save each month to be ready on time.")));
+      el("p", {}, "Set money aside for yearly bills like property tax or insurance, or for things like a vacation or a new car. Each goal shows what to save each month to be ready on time."), newButton));
     return page;
   }
+  page.append(el("div", { className: "manage-top" }, el("p", { className: "muted" }, "Goals only earmark money; they don’t move it or add transactions."), newButton));
   if (active.length) {
-    page.append(summaryCard(active), el("div", { className: "goal-grid" }, active.map(goalCard)));
+    page.append(summaryCard(active), el("div", { className: "goal-grid" }, active.map(card)));
   }
   if (archived.length) {
     const open = view.showsArchived ?? false;
     page.append(el("button", { type: "button", className: "list-toggle archived-toggle", "aria-expanded": String(open), onClick: () => setView({ showsArchived: !open }, { keepScroll: true }) },
       el("div", { className: "list-header" }, icon("chevron", `icon chevron ${open ? "open" : "closed"}`), el("h3", {}, `Archived (${archived.length})`))));
-    if (open) page.append(el("div", { className: "goal-grid" }, archived.map(goalCard)));
+    if (open) page.append(el("div", { className: "goal-grid" }, archived.map(card)));
   }
   return page;
 }
@@ -53,28 +57,42 @@ const statusStyles = {
   pastDue: ["Date passed", "var(--negative)"],
 };
 
-function goalCard(goal) {
+function goalCard(goal, planning) {
+  const isSaving = planning.isSaving(goal.id);
+  const paidTitle = goal.repeatsYearly ? "Paid, Start Next Year" : "Mark Paid";
   const progress = goalProgress(goal);
   const [label, color] = statusStyles[progress.status];
   const dateLine = [goal.targetDate ? `By ${formatDate(goal.targetDate, { month: "short", day: "numeric", year: "numeric" })}` : "No date", goal.repeatsYearly ? "Every year" : null].filter(Boolean).join(" · ");
   return el("section", { className: `card goal-card ${goal.isArchived ? "archived" : ""}` },
     el("div", { className: "goal-top" },
-      ring(progress),
+      ring(progress, goalIcon(goal)),
       el("div", { className: "item-text" },
-        el("strong", {}, goal.name),
+        el("button", { type: "button", id: `item-open-${goal.id}`, className: "plain-button goal-name", "aria-haspopup": "dialog", disabled: isSaving, onClick: () => planning.openGoal(goal) }, goal.name),
         el("span", { className: "caption" }, dateLine),
-        el("span", { className: "pill", style: `--pill: ${color}` }, label ?? `Behind by ${money(progress.behindCents)}`))),
+        el("span", { className: "pill", style: `--pill: ${color}` }, label ?? `Behind by ${money(progress.behindCents)}`)),
+      actionMenu({ id: `item-menu-${goal.id}`, label: `More for ${goal.name}`, disabled: isSaving, actions: [
+        { title: "Edit Goal…", onClick: () => planning.openGoal(goal) },
+        !goal.isArchived && { title: "Add Money…", onClick: () => planning.adjustGoal(goal, false) },
+        !goal.isArchived && { title: "Take Out…", disabled: goal.savedCents === 0, onClick: () => planning.adjustGoal(goal, true) },
+        !goal.isArchived && { title: paidTitle, onClick: () => planning.markPaid(goal) },
+        { title: goal.isArchived ? "Restore" : "Archive", onClick: () => planning.setArchived(goal, !goal.isArchived) },
+        { title: "Delete Goal…", isDestructive: true, onClick: () => planning.deleteGoal(goal) },
+      ] })),
     el("div", { className: "labeled-row goal-amounts" },
       el("div", {}, el("div", { className: "caption" }, "Saved"), el("strong", { className: "amount" }, `${money(goal.savedCents)} of ${money(goal.targetCents)}`)),
       progress.monthlyNeededCents > 0 && !goal.isArchived
         ? el("div", { className: "align-end" }, el("div", { className: "caption" }, "Set Aside"), el("strong", { className: "amount" }, `${money(progress.monthlyNeededCents)} / mo`))
         : null),
     goal.account ? el("span", { className: "caption" }, `Kept in ${goal.account.title}`) : null,
-    goal.notes ? el("p", { className: "caption" }, goal.notes) : null);
+    goal.notes ? el("p", { className: "caption" }, goal.notes) : null,
+    goal.isArchived ? null : el("div", { className: "goal-buttons" },
+      el("button", { type: "button", id: `goal-add-${goal.id}`, className: "secondary small-button", "aria-label": `Add Money to ${goal.name}`, disabled: isSaving, onClick: () => planning.adjustGoal(goal, false) }, "Add Money"),
+      ["funded", "pastDue"].includes(progress.status)
+        ? el("button", { type: "button", id: `goal-paid-${goal.id}`, className: "small-button", "aria-label": `${paidTitle}: ${goal.name}`, disabled: isSaving, onClick: () => planning.markPaid(goal) }, paidTitle) : null));
 }
 
 /// Saved so far as a ring: green when fully saved, the accent color otherwise.
-function ring(progress) {
+function ring(progress, iconName) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 52 52");
@@ -90,5 +108,5 @@ function ring(progress) {
     circle.setAttribute("stroke-dasharray", `${dash} ${length}`);
     svg.append(circle);
   }
-  return el("span", { className: "ring-wrap" }, svg, icon("target"));
+  return el("span", { className: "ring-wrap" }, svg, icon(iconName));
 }

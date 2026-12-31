@@ -172,7 +172,8 @@ export function rowMatches(row, query, formatMoney) {
 
 // MARK: Recurring items (RecurringScheduler, RecurrenceFrequency)
 
-function nextDate(frequency, date, anchorDay) {
+/// The payment date after `date`, on the anchor day when the month has it.
+export function nextDate(frequency, date, anchorDay) {
   switch (frequency) {
     case "weekly": return addDays(date, 7);
     case "biweekly": return addDays(date, 14);
@@ -185,13 +186,15 @@ function nextDate(frequency, date, anchorDay) {
   }
 }
 
+/// The day of the month an item's payments fall on.
+export const anchorDay = (item) => (item.firstDate ?? item.nextDate)?.getDate() ?? null;
+
 const isLive = (item, date) => item.isActive && !(item.endDate && date > item.endDate);
 
 /// Occurrence dates of an item that haven't been added to a register yet, through `end`.
 export function occurrences(item, end, limit = 400) {
   if (!item.nextDate) return [];
-  const anchorSource = item.firstDate ?? item.nextDate;
-  const anchor = anchorSource ? anchorSource.getDate() : null;
+  const anchor = anchorDay(item);
   const dates = [];
   let date = normalize(item.nextDate);
   while (date <= end && isLive(item, date) && dates.length < limit) {
@@ -221,24 +224,22 @@ export function amountOn(model, item, date) {
 
 export function estimatedAmount(model, item) {
   if (model.estimates.has(item)) return model.estimates.get(item);
-  let result = item.amountCents;
-  if (item.account && item.amountMode !== "fixed") {
-    const history = model.clearedByAccount.get(item.account) ?? [];
-    let matching;
-    if (item.transferAccount) {
-      matching = history.filter((t) => t.recurringItem === item);
-    } else if (item.payee.trim()) {
-      const payee = item.payee.toLowerCase();
-      matching = history.filter((t) => t.payee.toLowerCase() === payee);
-    } else {
-      matching = [];
-    }
-    const recent = matching.slice(0, item.amountMode === "average" ? 3 : 1).map((t) => t.amountCents).filter((c) => c !== 0);
-    // Swift's Int64 division rounds toward zero.
-    if (recent.length) result = Math.trunc(recent.reduce((s, c) => s + c, 0) / recent.length);
-  }
+  const { amountMode: mode, account, payee } = item;
+  const result = historyEstimate(model, { mode, account, payee, item: item.transferAccount ? item : null }) ?? item.amountCents;
   model.estimates.set(item, result);
   return result;
+}
+
+/// The estimate from cleared payments, or null when the mode is fixed or there are none yet.
+/// Transfers (`item`) look at the item's own payments; everything else goes by payee.
+export function historyEstimate(model, { mode, account, payee, item }) {
+  if (!account || mode === "fixed" || (!item && !payee.trim())) return null;
+  const name = payee.toLowerCase();
+  const recent = (model.clearedByAccount.get(account) ?? [])
+    .filter((t) => (item ? t.recurringItem === item : t.payee.toLowerCase() === name))
+    .slice(0, mode === "average" ? 3 : 1).map((t) => t.amountCents).filter((cents) => cents !== 0);
+  // Swift's Int64 division rounds toward zero.
+  return recent.length ? Math.trunc(recent.reduce((sum, cents) => sum + cents, 0) / recent.length) : null;
 }
 
 export function recurringName(item) {
@@ -953,10 +954,38 @@ export function budgetReport(model, periodKey, includePending) {
   };
 }
 
+// MARK: One category's months (CategoryHistory)
+
+/// A category's last 12 months against its budget, and the totals to compare them with. Spending
+/// or income shows positive, and pending transactions count too, like in the app.
+export function categoryHistory(model, category) {
+  const thisMonth = startOfMonth(today());
+  const totals = new Map();
+  const add = (date, cents) => totals.set(monthKey(date), (totals.get(monthKey(date)) ?? 0) + cents);
+  const sign = category.kind === "income" ? 1 : -1;
+  for (const t of model.transactions) {
+    if (t.category === category) add(t.date, t.amountCents * sign);
+    for (const part of t.splits) if (part.category === category) add(t.date, part.amountCents * sign);
+  }
+  const on = (date) => totals.get(monthKey(date)) ?? 0;
+  const sum = (first) => Array.from({ length: 12 }, (_, i) => on(addMonths(first, i))).reduce((a, b) => a + b, 0);
+  const last12TotalCents = sum(addMonths(thisMonth, -12));
+  const lastYearTotalCents = sum(new Date(thisMonth.getFullYear() - 1, 0, 1));
+  return {
+    months: Array.from({ length: 12 }, (_, i) => {
+      const date = addMonths(thisMonth, i - 11);
+      return { date, cents: on(date), budgetCents: category.budgetAmounts.get(monthKey(date)) ?? category.monthlyBudgetCents };
+    }),
+    lastMonthCents: on(addMonths(thisMonth, -1)),
+    last12TotalCents, averageLast12Cents: Math.trunc(last12TotalCents / 12) || 0,
+    lastYearTotalCents, averageLastYearCents: Math.trunc(lastYearTotalCents / 12) || 0,
+  };
+}
+
 // MARK: Business expense (BusinessExpenseReport)
 
 /// The setting for a year, or the most recent earlier year's as a starting point.
-function businessSetting(model, year) {
+export function businessSetting(model, year) {
   return model.businessSettings.find((s) => s.year === year)
     ?? model.businessSettings.filter((s) => s.year < year).sort((a, b) => b.year - a.year)[0] ?? null;
 }
@@ -966,7 +995,7 @@ export function businessReport(model, year) {
   const setting = businessSetting(model, year);
   const payees = setting?.payees ?? [];
   const percent = setting?.homeOfficePercent ?? 0;
-  const lowerPayees = new Map(payees.map((p) => [p.toLowerCase(), p]));
+  const lowerPayees = new Map([...payees].reverse().map((p) => [p.toLowerCase(), p]));
   const start = new Date(year, 0, 1);
   const months = Array.from({ length: 12 }, (_, i) => ({ date: new Date(year, i, 1), bills: new Map(), businessExpenseCents: 0, businessIncomeCents: 0 }));
   for (const row of activityRows(model, { start, end: new Date(year + 1, 0, 1) }, false)) {

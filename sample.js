@@ -90,7 +90,7 @@ export function sampleSources() {
     return date > today() ? date : addMonths(date, 1);
   };
   const recurring = (payee, accountName, cents, d, categoryName, extra = {}) => add("RecurringItem", {
-    ledger, payee, account: accountName, amountCents: cents, frequencyRaw: "monthly", isActive: 1,
+    ledger, id: crypto.randomUUID().toUpperCase(), payee, account: accountName, amountCents: cents, frequencyRaw: "monthly", isActive: 1,
     firstDate: nextMonth(d), nextDate: nextMonth(d), category: categoryName, typeRaw: "eft", amountModeRaw: "fixed", ...extra,
   });
   recurring("Lakeview Mortgage", checking, -1_850_00, 1, mortgagePayment, { remind: 1 });
@@ -102,8 +102,8 @@ export function sampleSources() {
 
   const goal = (name, target, saved, date, extra = {}) =>
     add("SavingsGoal", { ledger, name, targetCents: target, savedCents: saved, targetDate: date, createdAt: addMonths(today(), -6), ...extra });
-  goal("Property Tax", 3_600_00, 2_100_00, noon(today().getFullYear() + 1, 0, 31), { repeatsYearly: 1, account: savings });
-  goal("Summer Vacation", 4_000_00, 900_00, addMonths(today(), 6));
+  goal("Property Tax", 3_600_00, 2_100_00, noon(today().getFullYear() + 1, 0, 31), { repeatsYearly: 1, account: savings, symbolName: "house.fill" });
+  goal("Summer Vacation", 4_000_00, 900_00, addMonths(today(), 6), { symbolName: "beach.umbrella.fill" });
   goal("New Laptop", 1_500_00, 1_500_00, addMonths(today(), 2));
   goal("Emergency Fund", 10_000_00, 6_250_00, null, { account: savings });
   goal("Old Couch", 800_00, 800_00, addMonths(today(), -3), { isArchived: 1 });

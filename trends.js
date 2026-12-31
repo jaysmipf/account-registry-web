@@ -55,16 +55,18 @@ function summaryCard(trend, title, includePending) {
   return el("section", { className: "card", style: `--tint: ${trendsColor}` },
     el("header", { className: "card-header" }, badge("barAxis", trendsColor), el("h3", {}, title)),
     el("p", { className: "caption strong-caption" }, includePending ? "Cleared + Pending" : "Cleared Only"),
-    barChart(trend, title),
+    barChart(trend, `Monthly spending for ${title}, with average and trend lines`),
     el("div", { className: "stats" },
       tile("Average / Month", trend.averageCents),
       trend.maximum ? tile(`Highest · ${short(trend.maximum.date)}`, trend.maximum.cents) : null,
       trend.minimum ? tile(`Lowest · ${short(trend.minimum.date)}`, trend.minimum.cents) : null));
 }
 
-/// A bar per month, the average as a dashed line, and the trend line in orange.
-function barChart(trend, title) {
-  const box = el("div", { className: "bar-chart", role: "img", "aria-label": `Monthly spending for ${title}, with average and trend lines` });
+/// A bar per month, the average as a dashed line, and the trend line in orange. Months with a
+/// `budgetCents` show that as the dashed line instead, and turn red when they're over it.
+export function barChart(trend, label) {
+  const hasBudget = trend.months[0]?.budgetCents != null;
+  const box = el("div", { className: "bar-chart", role: "img", "aria-label": label });
   const tooltip = el("div", { className: "chart-tooltip", hidden: true });
   box.append(tooltip);
   const months = trend.months;
@@ -73,7 +75,7 @@ function barChart(trend, title) {
     const width = box.clientWidth || 600;
     const height = 260;
     const pad = { left: 8, right: 56, top: 12, bottom: 24 };
-    const values = [...months.map((m) => m.cents), trend.trendLine?.start ?? 0, trend.trendLine?.end ?? 0];
+    const values = [...months.map((m) => m.cents), ...months.map((m) => m.budgetCents ?? 0), trend.trendLine?.start ?? 0, trend.trendLine?.end ?? 0];
     const step = niceStep(Math.max(...values, 100_00) / 3);
     const max = Math.ceil(Math.max(...values, 1) / step) * step;
     const plotWidth = width - pad.left - pad.right;
@@ -108,11 +110,15 @@ function barChart(trend, title) {
       const r = Math.min(4, barWidth / 2, h);
       const left = x(i) - barWidth / 2;
       return add("path", {
-        class: "bar",
+        class: hasBudget && m.cents > m.budgetCents ? "bar over" : "bar",
         d: h <= 0 ? "" : `M${left},${height - pad.bottom} V${top + r} Q${left},${top} ${left + r},${top} H${left + barWidth - r} Q${left + barWidth},${top} ${left + barWidth},${top + r} V${height - pad.bottom} Z`,
       });
     });
-    add("line", { x1: pad.left, x2: width - pad.right, y1: y(trend.averageCents), y2: y(trend.averageCents), class: "average" });
+    if (hasBudget) {
+      add("path", { class: "budget", d: months.map((m, i) => `${i ? "V" : `M${pad.left},`}${y(m.budgetCents)} H${pad.left + slot * (i + 1)}`).join(" ") });
+    } else {
+      add("line", { x1: pad.left, x2: width - pad.right, y1: y(trend.averageCents), y2: y(trend.averageCents), class: "average" });
+    }
     if (trend.trendLine) {
       add("line", { x1: x(0), x2: x(months.length - 1), y1: y(trend.trendLine.start), y2: y(trend.trendLine.end), class: "trend" });
     }
@@ -122,7 +128,8 @@ function barChart(trend, title) {
       const index = Math.max(0, Math.min(months.length - 1, Math.floor((event.clientX - rect.left - pad.left) / slot)));
       bars.forEach((bar, i) => bar.classList.toggle("dimmed", i !== index));
       const m = months[index];
-      tooltip.replaceChildren(el("strong", {}, formatDate(m.date, { month: "long", year: "numeric" })), el("span", {}, money(m.cents)));
+      tooltip.replaceChildren(el("strong", {}, formatDate(m.date, { month: "long", year: "numeric" })), el("span", {}, money(m.cents)),
+        hasBudget ? el("span", { className: "muted" }, `Budget ${money(m.budgetCents)}`) : "");
       tooltip.hidden = false;
       // Inside the chart, at the top of the plot, so nothing above covers it.
       tooltip.style.left = `${Math.min(Math.max(x(index) - tooltip.offsetWidth / 2, 0), width - tooltip.offsetWidth)}px`;

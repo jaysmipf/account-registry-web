@@ -1,7 +1,6 @@
 // Account Registry on the web: the household's iCloud data. Sign in with the Apple Account the app
-// uses, and see the Dashboard and registers worked out the app's way. Transactions, accounts,
-// categories, budgets, and balance updates can be changed; nothing is saved in the browser but
-// display choices.
+// uses, and see everything worked out the app's way and change it. Nothing is saved in the browser
+// but display choices.
 
 import { config } from "./config.js";
 import { CloudLoader, mergeSaved } from "./cloud.js";
@@ -12,6 +11,7 @@ import { setCleared, setVerified, undoing, isInUse, partNames, wentThrough, rena
 import { AccountSession, CategorySession, UpdateSession, accountDraft, categoryDraft, fullNameOf } from "./items.js";
 import { openAccountForm, openCategoryForm, openUpdateForm } from "./itemforms.js";
 import { accountsPage, categoriesPage } from "./manage.js";
+import { planningWith } from "./planning.js";
 import { buildHousehold, groups, prettyName } from "./records.js";
 import { analyze, isZeroBalanceCard } from "./calc.js";
 import { el, amount, icon, kindIcons, exactMoney, shortDate } from "./ui.js";
@@ -26,6 +26,7 @@ import { eventsPage } from "./events.js";
 import { goalsPage } from "./goals.js";
 import { businessPage } from "./business.js";
 import { budgetPage } from "./budget.js";
+import { categoryPage } from "./category.js";
 import { settingsPage } from "./settings.js";
 import { applyStyle, styleDefaults } from "./style.js";
 import { SettingsSync } from "./settingsync.js";
@@ -407,7 +408,7 @@ function undo(last) {
       const inUse = !isDone && isInUse(last.step, state.model.source.records);
       const step = isDone ? last.tried : hasSameParts && !inUse ? undoing(last.step, recordNamed) : null;
       if (inUse) {
-        showError(`“${last.payee}” is in use now, so adding it wasn't undone. Undo or change what uses it first, or ${last.label === "Add Account" ? "close" : "hide"} it instead`);
+        showError(`“${last.payee}” is in use now, so adding it wasn't undone. Undo or change what uses it first, or ${{ "Add Account": "close", "Add Recurring Item": "pause" }[last.label] ?? "hide"} it instead`);
       } else if (!step && last !== undoStack.at(-1)) {
         showError(`“${last.payee || "Transfer"}” was changed again since, so it wasn't undone. If you changed it again here, undo the later change first`);
       } else if (!step) {
@@ -491,7 +492,7 @@ const managing = {
       model: state.model, category,
       onSave: (draft) => whenReady(category ? "Edit Category" : "Add Category", fullNameOf(draft), () => session.save(draft)),
       onDelete: () => whenReady("Delete Category", category.fullName, () => session.remove()),
-      onClose: focusOn(`item-open-${category?.id}`, "new-item"),
+      onClose: focusOn(`item-open-${category?.id}`, "edit-category", "new-item"),
     });
   },
   updateBalance(account) {
@@ -511,6 +512,11 @@ const managing = {
     quickly(snapshot.id, "Delete Update", account.title, () => new UpdateSession({ account, snapshot, isForm: false, ...saver }).remove());
   },
 };
+
+/// Changing recurring items, goals, events, and the Business Expense settings.
+const planning = planningWith({
+  saver, whenReady, quickly, isSaving: (id) => saving.has(id), focusBack: (id) => focusOn(id, "new-item"),
+});
 
 /// Saves a change made with a button on the page, which waits until it's done.
 async function quickly(id, label, name, work) {
@@ -596,7 +602,7 @@ function startHash() {
 
 /// The page from the address: #/dashboard, #/transactions, or #/account/<id>.
 function currentRoute() {
-  const [, page = "dashboard", id] = (location.hash || startHash()).split("/");
+  const [, page = "dashboard", id, from] = (location.hash || startHash()).split("/");
   if (page === "account" && id) {
     const account = state.model?.accounts.find((a) => a.id === decodeURIComponent(id));
     if (account) return { key: `account:${account.id}`, title: account.title, account };
@@ -604,6 +610,12 @@ function currentRoute() {
   if (page === "liability" && id) {
     const account = state.model?.accounts.find((a) => a.id === decodeURIComponent(id));
     if (account) return { key: `liability:${account.id}`, nav: "liabilities", title: account.title, account };
+  }
+  if (page === "category" && id) {
+    const category = state.model?.categories.find((c) => c.id === decodeURIComponent(id));
+    if (category) return { key: `category:${category.id}`, nav: from === "budget" ? "budget" : "categories", title: category.fullName, category };
+    if (from === "budget") return { key: "budget", title: "Budget" };
+    return { key: "categories", title: "Categories & Budgets" };
   }
   if (page === "liabilities") return { key: "liabilities", title: "Liabilities" };
   if (page === "payoff") return { key: "payoff", nav: "liabilities", title: "Payoff Plan" };
@@ -632,6 +644,9 @@ function go(hash) {
 const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events", goals: "#/goals", business: "#/business", budget: "#/budget", accounts: "#/accounts", categories: "#/categories", settings: "#/settings" };
 
 const openAccount = (account) => go(`#/account/${encodeURIComponent(account.id)}`);
+
+/// Shows a category's last 12 months, from the Budget or Categories & Budgets page.
+const openCategory = (from) => (category) => go(`#/category/${encodeURIComponent(category.id)}${from ? `/${from}` : ""}`);
 
 window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);
@@ -673,20 +688,22 @@ function renderPage(options = {}) {
     settings: () => settingsPage({ model, prefs, setPref, sections: sidebarSections, changes: undoStack, undo, isUndoing,
       syncStatus: settingsSync?.isWaiting ? "Your latest choices haven’t reached iCloud yet. They’re kept here and sent again when you choose Refresh or come back to this page." : null }),
     accounts: () => accountsPage({ model, managing }),
-    categories: () => categoriesPage({ model, view, setView, managing }),
+    categories: () => categoriesPage({ model, view, setView, managing, openCategory: openCategory() }),
     dashboard: () => dashboardPage({ model, openAccount, openPage: (key) => go(routes[key]), prefs, setPref }),
-    recurring: () => recurringPage({ model, view, setView, prefs, setPref }),
+    recurring: () => recurringPage({ model, view, setView, prefs, setPref, planning }),
     forecast: () => forecastPage({ model, prefs, setPref }),
-    events: () => eventsPage({ model, view, setView }),
-    goals: () => goalsPage({ model, view, setView }),
-    business: () => businessPage({ model, view, setView }),
-    budget: () => budgetPage({ model, prefs, setPref }),
+    events: () => eventsPage({ model, view, setView, planning }),
+    goals: () => goalsPage({ model, view, setView, planning }),
+    business: () => businessPage({ model, view, setView, planning }),
+    budget: () => budgetPage({ model, prefs, setPref, openCategory: openCategory("budget") }),
     insights: () => insightsPage({ model, view, setView, prefs, setPref }),
     trends: () => trendsPage({ model, view, setView, prefs, setPref }),
     liabilities: () => liabilitiesPage({ model, prefs, setPref, go }),
     payoff: () => payoffPage({ model, prefs, setPref, go }),
   };
   if (route.key.startsWith("liability:")) pages[route.key] = () => liabilityDetailPage({ model, account: route.account, prefs, go });
+  if (route.category) pages[route.key] = () => categoryPage({ model, category: route.category, managing,
+    back: { title: route.nav === "budget" ? "Budget" : "Categories & Budgets", onClick: () => go(routes[route.nav]) } });
   try {
     page.replaceChildren((pages[route.key] ?? (() => registerPage({ model, account: route.account ?? null, view, setView, editing, managing })))());
   } catch (error) {

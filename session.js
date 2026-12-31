@@ -33,6 +33,7 @@ export class SaveSession {
   }
 
   get records() { return this.getModel()?.source.records ?? []; }
+
   async send(target, categories, isRemoval = false) {
     const step = stepBetween(this.base, target());
     step.create.unshift(...categories);
@@ -53,8 +54,13 @@ export class SaveSession {
         if (!matches(this.base, target())) return { problem: this.messages.again };
       }
     }
-    const undo = stepBetween(this.original, target());
-    return isEmpty(undo) ? {} : { step: undo, parts: { of: this.main, names: partNames([...target().values()], this.main) } };
+    return this.saved(target());
+  }
+
+  /// What a finished save returns: the whole change, for Undo.
+  saved(target) {
+    const undo = stepBetween(this.original, target);
+    return isEmpty(undo) ? {} : { step: undo, parts: { of: this.main, names: partNames([...target.values()], this.main) } };
   }
 
   /// Reads the latest version, before a save and after one that failed. Null when it's safe to go on, because

@@ -110,7 +110,7 @@ button.secondary { background: var(--card); color: var(--accent); border: 1px so
 button.link { background: none; color: var(--accent); padding: 2px 0; font-size: 0.9rem; }
 button:disabled { opacity: 0.5; cursor: default; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.small-button { padding: 4px 12px; font-size: 0.85rem; }
+.small-button { padding: 4px 12px; font-size: 0.85rem; white-space: nowrap; }
 
 /* Icons */
 .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -324,8 +324,7 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .editor .error { margin: 0; }
 .form-group { background: var(--card); border: 0.5px solid var(--border); border-radius: var(--corner-tile); padding: 0 14px; }
 .form-row { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; }
-.form-row + .form-row { border-top: 0.5px solid var(--border); }
-.form-row[hidden] + .form-row { border-top: none; }
+.form-row:not([hidden]) ~ .form-row { border-top: 0.5px solid var(--border); }
 .form-row > label, .form-label { flex: 0 0 120px; padding: 6px 0; font-size: 0.92rem; }
 .form-control { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .form-control .segmented { align-self: flex-start; }
@@ -527,6 +526,8 @@ button.link.destructive { color: var(--negative); }
 .bar-chart .axis { fill: var(--muted); font-size: 11px; }
 .bar-chart .bar { fill: var(--accent); transition: opacity 0.15s; }
 .bar-chart .bar.dimmed { opacity: 0.5; }
+.bar-chart .bar.over { fill: var(--negative); }
+.bar-chart .budget { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 3; }
 .bar-chart .average { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
 .bar-chart .trend { stroke: var(--orange); stroke-width: 2; }
 .stat.prominent .stat-value { font-size: 1.3rem; }
@@ -713,3 +714,30 @@ button.link.destructive { color: var(--negative); }
 .register-table .row-action { width: 1%; }
 .register-table .row-action button { padding: 0; line-height: inherit; }
 .register-table.updates tbody tr { cursor: default; }
+
+/* Recurring items, goals, events, and Business Expense settings */
+.action-menu-holder { flex: none; display: inline-grid; }
+.menu-button-small { margin: 0; color: var(--muted); }
+.menu-button-small .icon { stroke-width: 3; }
+.action-menu { min-width: 190px; }
+.action-menu .menu-option { padding: 8px 10px; }
+.action-menu .destructive { color: var(--negative); }
+.manage-row > .row-button { margin: 0; color: var(--muted); }
+.goal-name { font-weight: 600; width: auto; }
+.goal-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.budget-row:hover .labeled-row > span:first-child { text-decoration: underline; }
+.icon-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.icon-choices button { padding: 8px; background: var(--fill); color: var(--text); border-radius: var(--corner-small); display: grid; place-items: center; }
+.icon-choices button.selected { background: var(--accent); color: white; }
+.scheduled summary { display: flex; justify-content: space-between; gap: 12px; padding: 13px 0; font-size: 0.92rem; cursor: pointer; }
+.scheduled summary span:first-child::before { content: "›"; display: inline-block; width: 14px; color: var(--muted); }
+.scheduled[open] summary span:first-child::before { transform: rotate(90deg) translateX(3px); }
+.scheduled summary::-webkit-details-marker { display: none; }
+.scheduled summary { list-style: none; }
+.scheduled[open] summary { border-bottom: 0.5px solid var(--border); }
+.scheduled .form-row > label { flex-basis: 150px; }
+.scheduled .in-register { display: block; }
+.scheduled > .link { margin: 6px 0 10px; }
+.payee-row { justify-content: space-between; align-items: center; font-size: 0.92rem; }
+.form-group > div:has(.payee-row) + .form-row { border-top: 0.5px solid var(--border); }
+.card.empty .small-button { margin-top: 10px; }

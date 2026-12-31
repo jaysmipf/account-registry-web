@@ -1,28 +1,33 @@
 // Business Expense, like the app's: a home-office share of household bills plus business
-// expenses and income, month by month for a tax year, with the CSV export. The settings (which
-// bills, what percent) are set in the app.
+// expenses and income, month by month for a tax year, with the PDF and CSV exports. Settings
+// holds which bills and what percent, for each year.
 
 import { el, amount, money, badge, colors, selectChip, formatDate, download } from "./ui.js";
 import { businessReport, businessCSV } from "./calc.js";
 import { prettyName } from "./records.js";
+import { businessPDF } from "./pdf.js";
 
-export function businessPage({ model, view, setView }) {
+export function businessPage({ model, view, setView, planning }) {
   const current = new Date().getFullYear();
   const year = view.year ?? current;
   const report = businessReport(model, year);
   const years = [];
   for (let y = current; y >= 2012; y--) years.push({ value: y, title: String(y) });
 
+  const isSetUp = report.payees.length > 0 || report.homeOfficePercent > 0;
+  const button = (title, onClick, props = {}) => el("button", { type: "button", className: "secondary small-button", ...props, onClick }, title);
+  const settings = (title, props) => button(title, () => planning.openBusiness(year), { id: "business-settings", ...props });
+
   const page = el("div", { className: "report" },
     el("div", { className: "toolbar" },
       selectChip("Year", years, year, (value) => setView({ year: Number(value) }, { keepScroll: true })),
-      report.payees.length || report.homeOfficePercent
-        ? el("button", { type: "button", className: "secondary toolbar-end", onClick: () => download(`Business Expense ${year}.csv`, businessCSV(report)) }, "Export CSV")
-        : null));
+      isSetUp ? el("div", { className: "toolbar toolbar-end" }, settings("Settings"),
+        button("Export PDF", () => download(`Business Expense ${year}.pdf`, businessPDF(report), "application/pdf"), { id: "export-pdf" }),
+        button("Export CSV", () => download(`Business Expense ${year}.csv`, businessCSV(report)), { id: "export-csv" })) : null));
 
-  if (!report.payees.length && !report.homeOfficePercent) {
+  if (!isSetUp) {
     page.append(el("section", { className: "card empty" }, el("h3", {}, `${year} Isn’t Set Up`),
-      el("p", {}, "Choose the household bills your home office shares and the percentage of the home used for business in the app’s Business Expense settings.")));
+      el("p", {}, "Choose the household bills your home office shares and the percentage of the home used for business."), settings("Set Up", { className: "small-button" })));
     return page;
   }
   page.append(summaryCard(report));

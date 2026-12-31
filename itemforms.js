@@ -2,6 +2,8 @@
 // AccountEditorView, CategoryEditorView, and BalanceUpdateView. Their rules are in items.js.
 
 import { el, plainMoney } from "./ui.js";
+import { categoryField, suggestingField } from "./editor.js";
+import { payeeSuggestions } from "./draft.js";
 import { kinds, paymentMethods, compareNames } from "./records.js";
 import {
   accountDraft, accountDetails, accountProblems, accountClasses, ownerships, isManualByDefault, parsePlain, parseRate, parseSigned, showRate,
@@ -11,11 +13,13 @@ import {
 /// A form in a dialog. `build(form)` returns its sections, made with the helpers it's given;
 /// `problems()` says what still has to be filled in; `onSave(draft)` saves and returns null, or a
 /// message to show with everything still filled in.
-function openForm({ title, draft, build, problems, refresh, onSave, onDelete, onClose }) {
+export function openForm({ title, draft, build, problems, refresh, onSave, onDelete, onClose, focus, saveTitle = () => "Save" }) {
   const start = JSON.stringify(draft);
   const fields = {};
   const messages = {};
   const read = {};
+  /// Fields that finish what was being typed in them before saving.
+  const leaving = [];
   let isSaving = false;
   /// Problems are shown once someone tries to save, not while they're still filling it in.
   let showsProblems = false;
@@ -53,17 +57,46 @@ function openForm({ title, draft, build, problems, refresh, onSave, onDelete, on
     },
     choice: (key, label, options, onChange) => row(key, label,
       bind(key, el("select", {}, Object.entries(options).map(([value, name]) => el("option", { value }, name))), { onChange })),
-    toggle: (key, label) => row(key, label, bind(key, el("input", { type: "checkbox", role: "switch", className: "switch" }))),
+    toggle: (key, label, onChange) => row(key, label, bind(key, el("input", { type: "checkbox", role: "switch", className: "switch" }), { onChange })),
+    /// Buttons side by side, one of them chosen. `options` is [[value, title or icon, spoken name]].
+    segmented: (key, label, options, { className = "segmented", onChange } = {}) => {
+      const node = fields[key] = el("div", { id: `item-${key}`, className, role: "group", "aria-label": label }, options.map(([value, name, spoken]) =>
+        el("button", { type: "button", "data-value": value, "aria-label": spoken, title: spoken, onClick: () => { draft[key] = value; onChange?.(value); update(); } }, name)));
+      read[key] = { isChoice: true };
+      return el("div", { className: "form-row", id: `row-${key}` }, el("span", { className: "form-label" }, label), el("div", { className: "form-control" }, node));
+    },
+    category: (key, label, model) => {
+      const picker = categoryField({ model, item: draft, id: `item-${key}`, onChange: () => update() });
+      fields[key] = picker.input;
+      read[key] = { get: picker.name };
+      leaving.push(picker.leave);
+      return row(key, label, picker.node);
+    },
+    /// A name, with ones used before listed below as you type. `index` is from `payeeIndex`.
+    payee: (key, label, index, { onChange, onChoose }) => row(key, label, suggestingField({
+      input: bind(key, el("input", { type: "text", autocomplete: "off", placeholder: "Vendor or person" }), { onChange }),
+      suggest: (text) => payeeSuggestions(index, text).map((entry) => ({ title: entry.name, entry })),
+      onChoose: ({ entry }) => { onChoose(entry); update(); },
+    }).node),
+    /// Does `work` right before saving.
+    beforeSave: (work) => leaving.push(work),
     group: (heading, note, ...rows) => el("div", { className: "form-section" }, heading ? el("h3", {}, heading) : null,
       el("div", { className: "form-group" }, rows), note ? el("p", { className: "caption" }, note) : null),
   };
 
   function update(typing = null) {
     for (const [key, node] of Object.entries(fields)) {
-      if (read[key].isCheck) node.checked = get(key);
+      if (read[key].isChoice) {
+        for (const button of node.children) {
+          const isOn = button.dataset.value === draft[key];
+          button.classList.toggle("selected", isOn);
+          button.setAttribute("aria-pressed", String(isOn));
+        }
+      } else if (read[key].isCheck) node.checked = get(key);
       else if (key !== typing && node.value !== get(key)) node.value = get(key);
     }
     refresh?.(draft, fields);
+    if (!isSaving) saveButton.textContent = saveTitle(draft);
     const found = showsProblems ? problems(draft) : {};
     for (const [key, node] of Object.entries(messages)) {
       node.textContent = found[key] ?? "";
@@ -104,10 +137,14 @@ function openForm({ title, draft, build, problems, refresh, onSave, onDelete, on
   node.addEventListener("submit", (event) => {
     event.preventDefault();
     if (isSaving) return;
+    for (const leave of leaving) leave();
     showsProblems = true;
     update();
     const [first] = Object.keys(problems(draft));
-    if (first) return fields[first].focus();
+    if (first) {
+      fields[first].closest("details")?.setAttribute("open", "");
+      return fields[first].focus();
+    }
     finish(saveButton, "Saving…", () => onSave(structuredClone(draft)));
   });
 
@@ -120,7 +157,7 @@ function openForm({ title, draft, build, problems, refresh, onSave, onDelete, on
   update();
   document.body.append(dialog);
   dialog.showModal();
-  node.querySelector("input, select").focus();
+  (fields[focus] ?? node.querySelector("input, select")).focus();
 }
 
 // MARK: Accounts

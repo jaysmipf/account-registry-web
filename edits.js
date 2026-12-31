@@ -59,14 +59,15 @@ export const pointingAt = (records, name) => records.filter(({ fields }) =>
 export const partNames = (records, name) => records.filter((r) => r.fields.CD_transaction?.value === name
   || (r.recordType === "CD_BudgetAmount" && r.fields.CD_category?.value === name)).map((r) => r.recordName).sort();
 
-/// The records that use an account or category: transactions, split parts, recurring items, goals,
-/// and balance updates. A category's own monthly amounts don't count.
+/// The records that use an account, category, or recurring item: transactions, split parts,
+/// recurring items, goals, and balance updates. A category's own monthly amounts don't count.
 export const usersOf = (records, name) => records.filter(({ recordType, fields }) => recordType !== "CD_BudgetAmount"
-  && [fields.CD_account, fields.CD_transferAccount, fields.CD_category].some((link) => link?.value === name));
+  && [fields.CD_account, fields.CD_transferAccount, fields.CD_category, fields.CD_recurringItem].some((link) => link?.value === name));
 
-/// Whether something uses the account or category a step added by now, so Undo can't remove it.
+/// Whether something uses the account, category, or recurring item a step added by now, so Undo
+/// can't remove it.
 export const isInUse = (step, records) => Boolean(step.isWholeItem) && (step.create ?? []).some((made) =>
-  ["CD_Account", "CD_BudgetCategory"].includes(made.recordType) && usersOf(records, made.recordName).length > 0);
+  ["CD_Account", "CD_BudgetCategory", "CD_RecurringItem"].includes(made.recordType) && usersOf(records, made.recordName).length > 0);
 
 /// The records a finished draft should end up as (TransactionWriter.apply), and any categories
 /// that have to be added for them. `names` holds the record names for new records and `made` what
@@ -256,6 +257,8 @@ export function renamed({ update = [], create = [], remove = [], ...rest }, name
 export const restoredNames = ({ remove = [], restoredNames: names = [] }) =>
   new Map(remove.map((record, i) => [record.recordName, names[i]]));
 
+const links = ["account", "transferAccount", "category", "recurringItem", "transferPeer", "transaction"];
+
 /// The step that puts a saved step back, given the records as they are now: changed fields get
 /// their old values, added records are deleted, and deleted ones are added back. Null when one of
 /// them is gone or has been changed again since, so Undo never replaces someone else's later change.
@@ -279,10 +282,16 @@ export function undoing(step, recordNamed) {
   // Links to deleted records follow them to their new names.
   const names = restoredNames(step);
   const { update, create, remove } = renamed(result, names);
-  // What the added records belong to may have been deleted since.
+  // What the records belong to may have been deleted since.
   const added = new Set(create.map((r) => r.recordName));
   const isThere = (link) => !link?.value || added.has(link.value) || recordNamed(link.value);
-  if (!create.every((r) => isThere(r.fields.CD_account) && isThere(r.fields.CD_transaction) && isThere(r.fields.CD_transferPeer)
+  if (!update.every(({ fields }) => links.every((key) => isThere(fields[key])))) return null;
+  // A category, recurring item, or the account a goal is kept in can be missing; the rest can't.
+  for (const r of create) {
+    const optional = ["CD_recurringItem", r.recordType !== "CD_BudgetAmount" && "CD_category", r.recordType === "CD_SavingsGoal" && "CD_account"];
+    for (const key of optional) if (key && !isThere(r.fields[key])) delete r.fields[key];
+  }
+  if (!create.every((r) => isThere(r.fields.CD_account) && isThere(r.fields.CD_transferAccount) && isThere(r.fields.CD_transaction) && isThere(r.fields.CD_transferPeer)
     && (r.recordType !== "CD_BudgetAmount" || isThere(r.fields.CD_category)))) return null;
   return { update, create, remove };
 }

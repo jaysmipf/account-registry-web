@@ -3,9 +3,8 @@
 A browser version of Account Registry. Sign in with the Apple Account the app's iCloud Sync uses,
 and the site reads the household straight from iCloud (CloudKit JS): the owner's private database
 (including the separate zone a household moves to once it's shared), or the shared database for a
-household shared with you. Transactions, accounts, categories, budgets, and balance updates can be
-added and changed; the other pages are view only. Nothing but display choices is saved in the
-browser.
+household shared with you. Everything the pages show can be added and changed here. Nothing but
+display choices is saved in the browser.
 
 Hosted on GitHub Pages at https://money.fastnotes.info. Plain HTML, CSS, and JavaScript with no
 build step: edit the files and push.
@@ -40,15 +39,12 @@ build step: edit the files and push.
    goals, a card per goal (ring, date, status, what to set aside each month), and archived goals.
 7. **Done: Business Expense.** The home-office share of the shared bills plus business expenses
    and income for a tax year: the summary, the month table with a column per bill (cards on
-   narrow screens), and Export CSV. Settings are set in the app (no PDF export on the web yet).
+   narrow screens), and Export CSV.
 8. **Done: Budget.** Budget versus actual by category for any period, cleared only or with
    pending, filtered to all categories, those with a budget or activity, or those over budget:
    the summary with a gauge, then a card per group (A to Z) and income last. The Dashboard's
    This Month card links to Insights and its budget bar to Budget.
 
-Every screen a viewer needs from the app is now on the website. Not here yet: a category's
-month-by-month history (Budget › category in the app), the Business Expense PDF, and anything
-that changes data (that's the read/write step below).
 9. **Editing transactions**, in steps. Tested against the app on Dec 30, 2026: it accepts records
    added, changed, and deleted on the web when they're in Core Data's format.
    - **Done: mark cleared and verified** from a register, with Undo until the page closes. Clearing
@@ -93,6 +89,20 @@ that changes data (that's the read/write step below).
     device. The record type is in the app's `CloudKitSchema.ckdb` and **must be deployed to
     Production** before TestFlight or the site without `?env=dev` can save it.
     - Staying in the app: iCloud Sync and sharing, notifications, Face ID, backups, and import.
+13. **Done: recurring items, savings goals, upcoming events, and Business Expense settings,** on the
+    same terms as everything above, with Undo.
+    - The website never adds due payments on its own; the app does that when it opens. Add Now does
+      one right away and marks it with the app's key (`recurring|<item ID>|<date>`), so the app
+      won't add it again.
+    - Skip deletes the next payment if it's already pending in a register (asking first), and
+      otherwise moves the next date on.
+    - Scheduled amounts also change payments already pending, like in the app.
+    - Deleting an item unlinks the transactions it added, so one with nearly 200 of them can only be
+      paused here.
+    - A button such as Add Now or Mark Paid has no form to try again from. When iCloud's answer is
+      lost, the website checks at once whether it was saved, so pressing it again can't do it twice.
+14. **Done: a category's last 12 months** (`#/category/<id>`), from Budget or the chart button in
+    Categories & Budgets, **and the Business Expense PDF,** one letter-size landscape page.
 
 ## One-time setup
 
@@ -123,6 +133,10 @@ that changes data (that's the read/write step below).
 - `manage.js`: the Accounts and Categories & Budgets pages. `itemforms.js`: the forms for accounts,
   categories, and balance updates. `items.js`: their rules, from the app's `AccountDraft`,
   `CategoryEditorView`, `BalanceUpdateView`, and `CategoryHistory`.
+- `planning.js`: what the Recurring, Savings Goals, Upcoming Events, and Business Expense pages can
+  change. `planforms.js`: their forms. `planitems.js`: their rules, from the app's `RecurringDraft`,
+  `RecurringScheduler`, `GoalWriter`, `EventEditorView`, and `BusinessSettingsView`.
+- `category.js`: one category's last 12 months. `pdf.js`: the Business Expense PDF.
 - `editor.js`: the New Transaction and Edit Transaction form. `draft.js`: its rules, from the app's `TransactionDraft`,
   `TransactionType`, `PayeeIndex`, and `CategoryPicker`.
 - `records.js`: turning the app's `CD_` records into accounts, categories, transactions,

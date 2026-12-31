@@ -1,6 +1,6 @@
 // Budget, like the app's: budget versus actual by category for a period, cleared only or with
 // pending, showing every category, those with a budget or activity, or only those over budget.
-// Expense groups A to Z, then income. Budgets are set in the app.
+// Expense groups A to Z, then income. Clicking a category shows its last 12 months.
 
 import { el, money, categoryIcon, selectChip, toggleChip, formatDate } from "./ui.js";
 import { budgetReport, reportPeriods, compareGroups } from "./calc.js";
@@ -11,7 +11,7 @@ const filters = [
   { value: "overBudget", title: "Over Budget" },
 ];
 
-export function budgetPage({ model, prefs, setPref }) {
+export function budgetPage({ model, prefs, setPref, openCategory }) {
   const period = reportPeriods.some((p) => p.key === prefs.budgetPeriod) ? prefs.budgetPeriod : "thisMonth";
   const filter = filters.some((f) => f.value === prefs.budgetFilter) ? prefs.budgetFilter : "withActivity";
   const includePending = prefs.budgetIncludesPending ?? false;
@@ -29,9 +29,9 @@ export function budgetPage({ model, prefs, setPref }) {
     groups.get(group).push(line);
   }
   const cards = [...groups.keys()].sort(compareGroups).map((name) => groupCard(name,
-    groups.get(name).sort((a, b) => (a.category.name < b.category.name ? -1 : a.category.name > b.category.name ? 1 : 0)), false));
+    groups.get(name).sort((a, b) => (a.category.name < b.category.name ? -1 : a.category.name > b.category.name ? 1 : 0)), false, openCategory));
   const income = report.income.filter(include);
-  if (income.length) cards.push(groupCard("Income", income, true));
+  if (income.length) cards.push(groupCard("Income", income, true, openCategory));
 
   return el("div", { className: "report" },
     el("div", { className: "toolbar" },
@@ -86,17 +86,17 @@ function gauge(progress) {
 }
 
 /// One category group: its header and totals, then a row per category.
-function groupCard(name, lines, isIncome) {
+function groupCard(name, lines, isIncome, openCategory) {
   const actual = lines.reduce((s, l) => s + l.actualCents, 0);
   const budget = lines.reduce((s, l) => s + l.budgetCents, 0);
   const icon = categoryIcon(isIncome ? "Income" : name);
   return el("section", { className: "card budget-group", style: `--tint: ${isIncome ? "var(--positive)" : icon.style.getPropertyValue("--icon-color")}` },
     el("header", { className: "card-header" }, icon, el("h3", {}, name),
       el("div", { className: "align-end" }, el("strong", { className: "amount" }, money(actual)), el("div", { className: "caption" }, `of ${money(budget)}`))),
-    lines.map((line) => budgetRow(line, isIncome)));
+    lines.map((line) => budgetRow(line, isIncome, openCategory)));
 }
 
-function budgetRow(line, isIncome) {
+function budgetRow(line, isIncome, openCategory) {
   const title = line.category.name || line.category.fullName;
   const isOver = !isIncome && line.actualCents > line.budgetCents;
   let status;
@@ -106,7 +106,7 @@ function budgetRow(line, isIncome) {
   // Orange near the limit and red past it for spending; green for income.
   const tone = isIncome ? "income" : line.progress > 1 ? "over" : line.progress > 0.9 ? "near" : "";
   const width = line.progress > 0 ? `max(6px, ${Math.min(Math.max(line.progress, 0), 1) * 100}%)` : "0";
-  return el("div", { className: "budget-row" },
+  return el("button", { type: "button", id: `budget-${line.category.id}`, className: "plain-button budget-row", onClick: () => openCategory(line.category) },
     el("div", { className: "labeled-row" }, el("span", {}, title),
       el("span", {}, el("strong", { className: "amount medium" }, money(line.actualCents)), el("span", { className: "muted amount" }, ` / ${money(line.budgetCents)}`))),
     el("div", { className: "budget-line" },

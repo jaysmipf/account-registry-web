@@ -7,6 +7,7 @@ import { field, newRecord, newRecordName } from "./write.js";
 import { addMonths, dayKey, monthKey, startOfMonth, today } from "./dates.js";
 import { parseCents, parseDay } from "./draft.js";
 import { plainMoney } from "./ui.js";
+import { categoryHistory } from "./calc.js";
 import { SaveSession } from "./session.js";
 import { usersOf, stepBetween, matches, partNames } from "./edits.js";
 
@@ -109,7 +110,7 @@ function plannedAccount(session, draft, model) {
     : session.make("Account", main, { ledger: field.string(model.id), createdAt: field.date(new Date()), ...fields })]]);
 }
 
-const withFields = (record, fields) =>
+export const withFields = (record, fields) =>
   ({ ...record, fields: { ...record.fields, ...Object.fromEntries(Object.entries(fields).map(([key, value]) => [`CD_${key}`, value])) } });
 
 // MARK: Categories and budgets
@@ -184,22 +185,11 @@ function plannedCategory(session, draft, model) {
   return records;
 }
 
-/// The average per month over the last 12 full months, spending or income shown positive
-/// (CategoryHistory.averageLast12Cents). Pending transactions count too, like in the app.
-export function averageLast12(model, category) {
-  const end = startOfMonth(today());
-  const start = addMonths(end, -12);
-  let total = 0;
-  for (const t of model.transactions) {
-    if (t.date < start || t.date >= end) continue;
-    if (t.category === category) total += t.amountCents;
-    for (const part of t.splits) if (part.category === category) total += part.amountCents;
-  }
-  return Math.trunc((category.kind === "income" ? total : -total) / 12) || 0;
-}
+/// The average per month over the last 12 full months.
+export const averageLast12 = (model, category) => categoryHistory(model, category).averageLast12Cents;
 
 /// iCloud saves at most 200 records together, and deleting a category changes everything in it.
-const mostTogether = 200;
+export const mostTogether = 200;
 const removalSize = (records, category) => usersOf(records, category.id).length + category.budgetRecords.length + 1;
 
 /// What deleting a category would do, for asking first: how many transactions use it, how many
@@ -227,12 +217,12 @@ export function updateProblems(draft) {
 
 // MARK: Saving
 
-/// Saving one account, category, or balance update, on the same terms as a transaction: read the
+/// Saving one account, category, balance update, recurring item, goal, or event, on the same terms as a transaction: read the
 /// latest first, all or nothing, and never over someone else's change.
-class ItemSession extends SaveSession {
+export class ItemSession extends SaveSession {
   constructor({ noun, item, group, isForm = true, ...rest }) {
     super({ noun, main: item?.id ?? newRecordName(), original: new Map(group.map((r) => [r.recordName, r])), ...rest });
-    this.item = item;
+    Object.assign(this, { item, isForm });
     if (!isForm) Object.assign(this.messages, {
       deleted: `This ${noun} was just deleted in the app or on another device, so nothing was changed.`,
       changed: `This ${noun} was just changed in the app or on another device, so your change wasn’t saved. The latest version is showing now; try again if it still needs the change.`,
@@ -240,6 +230,25 @@ class ItemSession extends SaveSession {
   }
 
   pointers() { return []; }
+
+  /// Brings in other records this change touches, as they are now.
+  adopt(records) {
+    const add = (map) => new Map([...records.map((r) => [r.recordName, r]), ...map]);
+    this.original = add(this.original);
+    this.base = add(this.base);
+  }
+
+  /// A button has no form to stay open and try again from, and pressing it twice could do the same
+  /// thing twice. So when iCloud's answer gets lost, find out right away whether it was saved.
+  async send(target, categories, isRemoval) {
+    const result = await super.send(target, categories, isRemoval);
+    if (this.isForm || !result.problem || !this.isUnsure || Object.values(this.messages).includes(result.problem)) return result;
+    const problem = await this.catchUp();
+    if (!this.getModel()) return {};
+    if (problem === "offline") return { problem: "iCloud can’t be reached, so it isn’t clear whether this was saved. Check your connection, then choose Refresh to see before trying again." };
+    const isDone = (!problem || (isRemoval && problem === "deleted")) && matches(this.base, target());
+    return isDone ? this.saved(target()) : result;
+  }
 
   /// A new record that keeps its ID and creation date when a save is tried again.
   make(entity, name, fields) {
@@ -263,6 +272,20 @@ class ItemSession extends SaveSession {
   finish(result) {
     if (result.step) result.step.isWholeItem = true;
     return result;
+  }
+
+  /// Deletes the item with what's its own. What used it stays, without the link to it.
+  removeDetaching(isOwn, link, tooMany) {
+    return this.removeWith(() => {
+      const own = [...this.base.values()].filter((r) => r.recordName === this.main || isOwn(r));
+      const users = usersOf(this.records, this.main);
+      if (own.length + users.length > mostTogether) return { problem: tooMany };
+      this.base = this.original = new Map([...own, ...users].map((r) => [r.recordName, r]));
+      return new Map(users.map((r) => {
+        const { [link]: _, ...fields } = r.fields;
+        return [r.recordName, { ...r, fields }];
+      }));
+    });
   }
 
   /// Deletes the item. `left()` returns the records that stay, changed.
@@ -308,17 +331,7 @@ export class CategorySession extends ItemSession {
 
   /// Deletes the category and its budgets. What used it stays, with no category.
   remove() {
-    return this.removeWith(() => {
-      const own = [...this.base.values()].filter((r) => r.recordName === this.main || r.recordType === "CD_BudgetAmount");
-      const users = usersOf(this.records, this.main);
-      if (own.length + users.length > mostTogether) return { problem: tooMany };
-      const all = new Map([...own, ...users].map((r) => [r.recordName, r]));
-      this.base = this.original = all;
-      return new Map(users.map((r) => {
-        const { CD_category, ...fields } = r.fields;
-        return [r.recordName, { ...r, fields }];
-      }));
-    });
+    return this.removeDetaching((r) => r.recordType === "CD_BudgetAmount", "CD_category", tooMany);
   }
 }
 

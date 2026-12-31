@@ -109,34 +109,11 @@ export function openEditor({ model, account, transaction, onSave, onDelete, onCl
   const payeeField = suggestingField({
     input: input("payee", { type: "text", placeholder: "Vendor or person", "aria-describedby": "new-payee-problem" }),
     suggest: (text) => payeeSuggestions(payees, text).map((entry) => ({ title: entry.name, entry })),
-    onChoose: ({ entry }) => { applyPayee(draft, entry, Boolean(original)); categoryField.refresh(); update(); },
+    onChoose: ({ entry }) => { applyPayee(draft, entry, Boolean(original)); mainCategory.refresh(); update(); },
   });
 
-  /// A field for choosing a category: type to filter, or browse them all. `item` is the draft or
-  /// one of its parts, whatever has the `categoryID`.
-  const categoryPicker = (item, id, props = {}) => {
-    const name = () => model.categories.find((c) => c.id === item.categoryID)?.fullName ?? "";
-    const choose = (categoryID) => { item.categoryID = categoryID; picker.show(name()); update(); };
-    const options = (categories) => categories.map((c) => ({ title: c.fullName, id: c.id }));
-    const visible = () => visibleCategories(model, item.categoryID);
-    const picker = suggestingField({
-      input: el("input", { id, type: "text", autocomplete: "off", placeholder: "None", ...props }),
-      suggest: (text) => (text.trim() === name() ? [] : options(categorySuggestions(visible(), text))),
-      noMatch: (text) => (text.trim() && text.trim() !== name() ? `No category matches “${text.trim()}”` : null),
-      browse: { label: "Browse Categories", items: () => [{ title: "None", id: null }, ...options(visible())] },
-      onChoose: ({ id }) => choose(id),
-      // An exact name chooses that category, an empty field chooses None, and anything else puts
-      // back the category that was chosen.
-      onLeave: (text) => {
-        if (text.trim() === name()) return;
-        const query = text.trim().toLowerCase();
-        const exact = visible().find((c) => c.fullName.toLowerCase() === query);
-        choose(query ? exact?.id ?? item.categoryID : null);
-      },
-    });
-    return { ...picker, refresh: () => picker.show(name()) };
-  };
-  const categoryField = categoryPicker(draft, "new-category");
+  const categoryPicker = (item, id, props) => categoryField({ model, item, id, props, onChange: () => update() });
+  const mainCategory = categoryPicker(draft, "new-category");
 
   // The other side of a transfer: any other open account, or the one it's already in.
   const otherAccounts = () => {
@@ -197,7 +174,7 @@ export function openEditor({ model, account, transaction, onSave, onDelete, onCl
   }
   function stopSplitting(part) {
     draft.categoryID = part?.categoryID ?? draft.categoryID;
-    categoryField.refresh();
+    mainCategory.refresh();
     setParts([]);
   }
   function showSplitTotal(problem) {
@@ -236,7 +213,7 @@ export function openEditor({ model, account, transaction, onSave, onDelete, onCl
   const splitGroup = el("div", { className: "form-group split-group" }, startSplit, partList, splitButtons, splitTotal);
 
   const payeeRow = row("payee", "To/From", payeeField.node, message("payee"));
-  const categoryRow = row("category", "Category", categoryField.node);
+  const categoryRow = row("category", "Category", mainCategory.node);
   const payeeGroup = el("div", { className: "form-group" }, payeeRow, categoryRow);
 
   const checkRow = row("checkNumber", "Check Number", input("checkNumber", { type: "text", inputmode: "numeric" }));
@@ -307,7 +284,7 @@ export function openEditor({ model, account, transaction, onSave, onDelete, onCl
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (isSaving) return;
-    for (const picker of [categoryField, ...draft.splits.map((part) => partNodes.get(part.id).picker)]) picker.leave();
+    for (const picker of [mainCategory, ...draft.splits.map((part) => partNodes.get(part.id).picker)]) picker.leave();
     const found = problems(draft, original);
     showsProblems = true;
     update();
@@ -331,15 +308,40 @@ export function openEditor({ model, account, transaction, onSave, onDelete, onCl
   });
   dialog.addEventListener("close", () => { dialog.remove(); onClose?.(); });
   update();
-  categoryField.refresh();
+  mainCategory.refresh();
   document.body.append(dialog);
   dialog.showModal();
   amountField.focus();
 }
 
+/// A field for choosing a category: type to filter, or browse them all. `item` is whatever has the
+/// `categoryID`: a draft or one of its parts.
+export function categoryField({ model, item, id, props = {}, onChange }) {
+  const name = () => model.categories.find((c) => c.id === item.categoryID)?.fullName ?? "";
+  const choose = (categoryID) => { item.categoryID = categoryID; picker.show(name()); onChange(); };
+  const options = (categories) => categories.map((c) => ({ title: c.fullName, id: c.id }));
+  const visible = () => visibleCategories(model, item.categoryID);
+  const picker = suggestingField({
+    input: el("input", { id, type: "text", autocomplete: "off", placeholder: "None", ...props }),
+    suggest: (text) => (text.trim() === name() ? [] : options(categorySuggestions(visible(), text))),
+    noMatch: (text) => (text.trim() && text.trim() !== name() ? `No category matches “${text.trim()}”` : null),
+    browse: { label: "Browse Categories", items: () => [{ title: "None", id: null }, ...options(visible())] },
+    onChoose: ({ id }) => choose(id),
+    // An exact name chooses that category, an empty field chooses None, and anything else puts
+    // back the category that was chosen.
+    onLeave: (text) => {
+      if (text.trim() === name()) return;
+      const query = text.trim().toLowerCase();
+      const exact = visible().find((c) => c.fullName.toLowerCase() === query);
+      choose(query ? exact?.id ?? item.categoryID : null);
+    },
+  });
+  return { ...picker, name, refresh: () => picker.show(name()) };
+}
+
 /// A text field with matches listed below as you type. Arrow keys and Return choose one (Return
 /// takes the first), Escape closes the list. `browse` adds a button that lists everything.
-function suggestingField({ input, suggest, onChoose, onLeave, noMatch, browse }) {
+export function suggestingField({ input, suggest, onChoose, onLeave, noMatch, browse }) {
   const list = el("ul", { id: `${input.id}-list`, className: "suggestions", role: "listbox", hidden: true });
   let items = [];
   let active = -1;

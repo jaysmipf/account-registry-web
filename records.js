@@ -103,9 +103,14 @@ function household(byType, ledgerRecord, isShared) {
       budgetRecords: [],
     });
   }
-  for (const record of byType.CD_BudgetAmount ?? []) {
+  // Two devices can each add an amount for the same month before they sync. The lowest ID counts,
+  // like in the app (BudgetCategory.amountsByMonth), and comes first in `budgetRecords`.
+  const idOf = (record) => text(record, "id").toUpperCase() || "~";
+  const budgetRecords = [...(byType.CD_BudgetAmount ?? [])].sort((a, b) => (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0));
+  for (const record of budgetRecords) {
     const category = categories.get(value(record, "category"));
-    category?.budgetAmounts.set(number(record, "month"), number(record, "amountCents"));
+    const month = number(record, "month");
+    if (category && !category.budgetAmounts.has(month)) category.budgetAmounts.set(month, number(record, "amountCents"));
     category?.budgetRecords.push(record);
   }
 
@@ -114,6 +119,11 @@ function household(byType, ledgerRecord, isShared) {
   for (const record of inLedger("CD_RecurringItem")) {
     recurring.set(record.recordName, {
       id: record.recordName,
+      record,
+      /// The app's own ID for it, part of the key that marks the payments it adds.
+      itemID: text(record, "id").toUpperCase(),
+      who: text(record, "whoRaw") || null,
+      checkNumber: text(record, "checkNumber"),
       payee: text(record, "payee"),
       type: text(record, "typeRaw") || "debit",
       amountCents: number(record, "amountCents"),
@@ -188,6 +198,8 @@ function household(byType, ledgerRecord, isShared) {
   // Savings goals, by date (open-ended last), then name
   const goals = inLedger("CD_SavingsGoal").map((record) => ({
     id: record.recordName,
+    record,
+    symbolName: text(record, "symbolName") || "target",
     name: text(record, "name").trim() || "Goal",
     notes: text(record, "notes"),
     targetCents: number(record, "targetCents"),
@@ -201,6 +213,8 @@ function household(byType, ledgerRecord, isShared) {
 
   // Business expense settings, one per tax year
   const businessSettings = inLedger("CD_BusinessSetting").map((record) => ({
+    id: record.recordName,
+    record,
     year: number(record, "year"),
     homeOfficePercent: number(record, "homeOfficePercent"),
     payees: text(record, "payees").split("\n").map((p) => p.trim()).filter(Boolean),
@@ -209,6 +223,7 @@ function household(byType, ledgerRecord, isShared) {
   // Yearly events
   const events = inLedger("CD_UpcomingEvent").map((record) => ({
     id: record.recordName,
+    record,
     name: text(record, "name") || "Event",
     date: date(record, "date"),
     kind: text(record, "kindRaw") || "specialDay",
@@ -277,6 +292,15 @@ export const frequencies = {
 /// The payoff methods the sheet compares for each debt (the app's PaymentMethod), in its order.
 export const paymentMethods = {
   payInFull: "Pay in Full", fixedPayment: "Fixed Payment", percent3: "3% Payment", sixEqual: "6 Equal Payments", twelveEqual: "12 Equal Payments",
+};
+
+/// How a recurring item's amount is worked out (the app's AmountMode).
+export const amountModes = { fixed: "Fixed Amount", average: "Average of Last 3", mostRecent: "Most Recent" };
+
+export const eventKinds = {
+  birthday: { title: "Birthday", icon: "gift" },
+  anniversary: { title: "Anniversary", icon: "heart" },
+  specialDay: { title: "Special Day", icon: "star" },
 };
 
 export const perYear = { weekly: 52, biweekly: 26, monthly: 12, quarterly: 4, annual: 1 };
