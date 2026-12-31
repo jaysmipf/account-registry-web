@@ -1,14 +1,17 @@
 // Reading the app's records from iCloud with CloudKit JS. Read only: nothing is written.
 //
 // The app keeps its data with Core Data's iCloud sync, which puts every record in one zone of the
-// owner's private database. A household shared with this Apple Account is in the shared database
-// instead, in a zone the owner made. Nothing is saved in the browser; the records live in memory
+// owner's private database. Sharing a household moves it to a zone of its own there, so those are
+// read too. A household shared with this Apple Account is in the shared database instead, in a
+// zone the owner made. Nothing is saved in the browser; the records live in memory
 // until the page closes or the person signs out.
 //
 // The first load reads every record. After that, a refresh asks each zone only for what changed
 // since the last read (its sync token, kept in memory with the records), which takes moments.
 
 const coreDataZone = "com.apple.coredata.cloudkit.zone";
+/// The start of the name of each zone Core Data makes for something its owner shared.
+const sharedByMePrefix = "com.apple.coredata.cloudkit.share.";
 
 /// Keeps the records of each zone and where reading left off. `load(onProgress)` brings them up
 /// to date and returns [{ shared, records }]; `onProgress(count)` reports records arrived so far.
@@ -26,8 +29,15 @@ export class CloudLoader {
     const progress = (added) => { count += added; onProgress?.(count); };
     const seen = new Set();
 
-    const own = { zoneName: coreDataZone };
-    if (await this.readZone("private", false, this.container.privateCloudDatabase, own, progress, true)) seen.add("private");
+    const own = this.container.privateCloudDatabase;
+    const ownZones = await own.fetchAllRecordZones();
+    throwIfErrors(ownZones);
+    for (const { zoneID } of ownZones.zones ?? []) {
+      const isMain = zoneID.zoneName === coreDataZone;
+      if (!isMain && !zoneID.zoneName.startsWith(sharedByMePrefix)) continue;
+      const key = isMain ? "private" : `private:${zoneID.zoneName}`;
+      if (await this.readZone(key, false, own, zoneID, progress, true)) seen.add(key);
+    }
 
     try {
       const shared = this.container.sharedCloudDatabase;

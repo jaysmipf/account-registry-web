@@ -1,12 +1,13 @@
 // Step 1 of editing on the web: proves saves work, against DEVELOPMENT data only.
-import { config } from "./config.js";
-import { CloudLoader } from "./cloud.js";
-import { commit, newRecord, changedRecord, newRecordName, field } from "./write.js";
-import { today } from "./dates.js";
+import { config } from "./config.js?v=2";
+import { CloudLoader } from "./cloud.js?v=2";
+import { commit, newRecord, changedRecord, newRecordName, field } from "./write.js?v=2";
+import { today } from "./dates.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 const payee = "Web Test Coffee";
-const zoneID = { zoneName: "com.apple.coredata.cloudkit.zone" };
+/// The zone the household is in; found by `read`.
+let zoneID = null;
 CloudKit.configure({ containers: [{ containerIdentifier: config.containerIdentifier, environment: "development",
   apiTokenAuth: { apiToken: config.apiTokens.development, persist: true, signInButton: { id: "in" }, signOutButton: { id: "out" } } }] });
 const container = CloudKit.getDefaultContainer();
@@ -30,7 +31,17 @@ function report(name, pass, detail = "") {
 const value = (record, key) => record?.fields?.[`CD_${key}`]?.value ?? null;
 async function read() {
   await loader.load((n) => status(`Reading… ${n.toLocaleString()} items`));
-  return [...(loader.zones.get("private")?.records.values() ?? [])];
+  // Use the zone holding the most accounts, like the app picks its household.
+  const zones = [...loader.zones.values()].filter((z) => !z.shared).map((z) => ({ zoneID: z.zoneID, records: [...z.records.values()] }));
+  const accounts = (z) => z.records.filter((r) => r.recordType === "CD_Account").length;
+  zones.sort((a, b) => accounts(b) - accounts(a));
+  if (!zoneID) for (const z of zones) {
+    const of = (type) => z.records.filter((r) => r.recordType === type).length;
+    report("iCloud area", null, `${z.zoneID.zoneName.includes(".share.") ? "shared by you" : "main"}: ${of("CD_Ledger")} households, ${accounts(z)} accounts, ${of("CD_LedgerTransaction")} transactions`);
+  }
+  if (!zones.length) report("iCloud areas", false, "none found");
+  zoneID = zones[0]?.zoneID ?? null;
+  return zones[0]?.records ?? [];
 }
 const tests = (records) => records.filter((r) => r.recordType === "CD_LedgerTransaction" && value(r, "payee") === payee);
 const shape = (record) => Object.entries(record.fields).map(([k, f]) => `${k}=${f.type}`).sort().join(" ");
@@ -43,7 +54,7 @@ async function add() {
   const count = (id) => transactions.filter((t) => value(t, "account") === id).length;
   const account = records.filter((r) => r.recordType === "CD_Account" && value(r, "kindRaw") === "checking" && !value(r, "isClosed") && !value(r, "isManual"))
     .sort((a, b) => count(b.recordName) - count(a.recordName))[0];
-  if (!account) return report("Found a checking account", false, "load sample data in the dev app with iCloud Sync on");
+  if (!account) return report("Found a checking account", false, "none in any iCloud area");
   const category = records.find((r) => r.recordType === "CD_BudgetCategory" && value(r, "ledger") === value(account, "ledger") && value(r, "kindRaw") === "expense");
   const example = transactions.find((t) => value(t, "account") === account.recordName);
   report("Development items", null, `${records.length} items, ${transactions.length} transactions`);
