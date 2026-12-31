@@ -8,7 +8,7 @@ import { CloudLoader, mergeSaved } from "./cloud.js";
 import { commit, changedRecord, replacedRecord, plainReason } from "./write.js";
 import { openEditor } from "./editor.js";
 import { EditSession } from "./session.js";
-import { setCleared, setVerified, undoing, wentThrough, renamed, restoredNames } from "./edits.js";
+import { setCleared, setVerified, undoing, partNames, wentThrough, renamed, restoredNames } from "./edits.js";
 import { buildHousehold, groups, prettyName } from "./records.js";
 import { analyze, isZeroBalanceCard } from "./calc.js";
 import { el, amount, icon, kindIcons } from "./ui.js";
@@ -322,12 +322,16 @@ $("undo").addEventListener("click", () => {
     try {
       const last = undoStack.at(-1);
       if (!last || !state.model) return;
-      // After a try that ended without word from iCloud, see first whether it did go through.
-      if (last.tried && !await load()) return;
+      // Start from the latest version, which also shows whether an earlier try did go through.
+      hideError();
+      if (!await readLatest() || !state.model) return;
       const records = new Map(state.model.source.records.map((r) => [r.recordName, r]));
       const recordNamed = (name) => records.get(name);
       const isDone = last.tried && wentThrough(last.tried, recordNamed);
-      const step = isDone ? last.tried : undoing(last.step, recordNamed);
+      // Split parts added or replaced since, such as in the app, count as a change too.
+      const { parts } = last;
+      const hasSameParts = !parts || String(partNames(state.model.source.records, parts.of)) === String([...parts.names].sort());
+      const step = isDone ? last.tried : hasSameParts ? undoing(last.step, recordNamed) : null;
       if (!step) {
         undoStack.pop();
         showError(`“${last.payee || "Transfer"}” was changed again since, so it wasn't undone`);
@@ -335,7 +339,11 @@ $("undo").addEventListener("click", () => {
         undoStack.pop();
         // A transaction that was added back has a new record name; earlier changes to it follow.
         const names = restoredNames(last.step);
-        if (names.size) for (const entry of undoStack) entry.step = renamed(entry.step, names);
+        const name = (old) => names.get(old) ?? old;
+        if (names.size) for (const entry of undoStack) {
+          entry.step = renamed(entry.step, names);
+          if (entry.parts) entry.parts = { of: name(entry.parts.of), names: entry.parts.names.map(name) };
+        }
         setStatus(`Undid ${last.label}`);
       }
     } finally {
@@ -346,9 +354,12 @@ $("undo").addEventListener("click", () => {
   });
 });
 
+/// Reads what's new in iCloud before a save. True when it worked; sample data is always current.
+const readLatest = async () => isSample || load();
+
 /// Opens the form for a new transaction, or to edit or delete one. session.js does the saving.
 function openTransaction(transaction = null) {
-  const session = new EditSession({ transaction, getModel: () => state.model, apply, load });
+  const session = new EditSession({ transaction, getModel: () => state.model, apply, load: readLatest });
   /// Waits its turn, then does the work; the form shows the message it returns, if any.
   const whenReady = (label, payee, work) => new Promise((resolve) => inTurn(async () => {
     if (!state.model) return resolve(null); // Signed out meanwhile.
@@ -361,8 +372,8 @@ function openTransaction(transaction = null) {
       console.error("Couldn't save the transaction", error);
       result = { problem: "Something went wrong on this page. Choose Cancel, then Refresh to see whether it was saved." };
     }
-    const { problem, step } = result;
-    if (step && state.model) undoStack.push({ label, payee, step });
+    const { problem, step, parts } = result;
+    if (step && state.model) undoStack.push({ label, payee, step, parts });
     setStatus(problem ? "" : step ? `${label}: saved` : "No changes");
     showUndo();
     resolve(problem ?? null);

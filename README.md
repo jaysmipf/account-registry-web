@@ -60,6 +60,9 @@ that changes data (that's the read/write step below).
    - **Done: transfers, card payments, and splits.** Both sides of a transfer, or a transaction and
      its parts, are saved in one all-or-nothing step, with the app's categories and To/From names.
      Deleting a transfer asks about the other side, like the app.
+   - Editing, deleting, and Undo read the latest version from iCloud right before saving. The app
+     replaces a split's parts without changing the transaction's own record, so change tags alone
+     miss it; parts that weren't there before count as a change.
    - When iCloud is busy with another change (“Op-Lock failed”), a save waits and is sent again, up
      to three more times. Messages never show iCloud's technical wording; that's in the console.
 

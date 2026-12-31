@@ -1,12 +1,14 @@
 // Saving one open transaction form. Everything a transaction needs (the other side of a transfer,
 // split parts, a new category) is saved together or not at all, and only if nobody changed it
-// since the form opened. When a save ends without word from iCloud, the next try first checks
+// since the form opened. The latest version is read right before saving to be sure of that: change
+// tags alone don't notice parts the app added. When a save ends without word from iCloud, the next try first checks
 // whether it went through, so nothing is saved twice.
 
 import { newRecordName, plainReason } from "./write.js";
-import { groupOf, planned, otherSideAlone, stepBetween, isEmpty, matches } from "./edits.js";
+import { groupOf, planned, pointingAt, partNames, otherSideAlone, stepBetween, isEmpty, matches } from "./edits.js";
 
 const messages = {
+  unread: "This wasn’t saved. iCloud can’t be reached. Check your connection, then try again.",
   offline: "iCloud can’t be reached, so it isn’t clear whether this was saved. Check your connection, then try again.",
   deleted: "This transaction was just deleted in the app or on another device, so your change wasn’t saved. Choose Cancel to close it.",
   changed: "This transaction was just changed in the app or on another device, so your change wasn’t saved. Choose Cancel, then open it again to see the latest version.",
@@ -26,11 +28,17 @@ export class EditSession {
     /// What each try would have left behind, to recognize one that did go through.
     this.sent = [];
     this.isUnsure = false;
+    /// Records that already pointed at the transaction without belonging to it, from old data.
+    this.strays = new Set(this.pointers().map((r) => r.recordName).filter((name) => !this.original.has(name)));
   }
 
-  /// Saves a finished draft. Returns { problem } or, once it's saved, { step } for Undo.
+  get records() { return this.getModel()?.source.records ?? []; }
+  pointers() { return this.transaction || this.sent.length ? pointingAt(this.records, this.names.main) : []; }
+
+  /// Saves a finished draft. Returns { problem } or, once it's saved, { step, parts }
+  /// for Undo: what changed, and which split parts the transaction has now.
   async save(draft) {
-    if (this.isUnsure) {
+    if (this.transaction || this.isUnsure) {
       const problem = await this.catchUp();
       if (problem) return { problem: messages[problem] };
     }
@@ -46,10 +54,8 @@ export class EditSession {
 
   /// Deletes the transaction with its split parts, and the other side of a transfer if asked.
   async remove({ bothSides = true } = {}) {
-    if (this.isUnsure) {
-      const problem = await this.catchUp();
-      if (problem && problem !== "deleted") return { problem: messages[problem] };
-    }
+    const problem = await this.catchUp();
+    if (problem && problem !== "deleted") return { problem: messages[problem] };
     const left = () => (bothSides ? new Map() : otherSideAlone(this.base, this.names.main, this.names.peer));
     return this.send(left, [], true);
   }
@@ -75,15 +81,16 @@ export class EditSession {
       }
     }
     const undo = stepBetween(this.original, target());
-    return isEmpty(undo) ? {} : { step: undo };
+    return isEmpty(undo) ? {} : { step: undo, parts: { of: this.names.main, names: partNames([...target().values()], this.names.main) } };
   }
 
-  /// Reads the latest version after a save that failed. Null when it's safe to go on, because
+  /// Reads the latest version, before a save and after one that failed. Null when it's safe to go on, because
   /// nobody else changed anything; otherwise what happened.
   async catchUp() {
-    if (!await this.load()) return "offline";
+    if (!await this.load()) return this.isUnsure ? "offline" : "unread";
     const names = new Set([this.base, ...this.sent].flatMap((records) => [...records.keys()]));
-    const now = new Map((this.getModel()?.source.records ?? []).filter((r) => names.has(r.recordName)).map((r) => [r.recordName, r]));
+    for (const { recordName } of this.pointers()) if (!this.strays.has(recordName)) names.add(recordName);
+    const now = new Map(this.records.filter((r) => names.has(r.recordName)).map((r) => [r.recordName, r]));
     const isUntouched = now.size === this.base.size && [...now].every(([name, r]) => this.base.get(name)?.recordChangeTag === r.recordChangeTag);
     if (isUntouched) return null;
     const isOurs = this.sent.some((records) => matches(now, records));

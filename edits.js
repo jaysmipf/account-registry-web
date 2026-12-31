@@ -48,6 +48,15 @@ class Changes {
 export const groupOf = (transaction) => new Map(
   [transaction, transaction.peer, ...transaction.splits].filter(Boolean).map(({ record }) => [record.recordName, record]));
 
+/// Every record that points at a transaction: its split parts, and the other side of a transfer.
+/// The app replaces a split's parts without changing the transaction's own record, so parts that
+/// weren't there before are the only sign that somebody edited them.
+export const pointingAt = (records, name) => records.filter(({ fields }) =>
+  fields.CD_transaction?.value === name || fields.CD_transferPeer?.value === name);
+
+/// The record names of a transaction's split parts, in a fixed order for comparing.
+export const partNames = (records, name) => records.filter((r) => r.fields.CD_transaction?.value === name).map((r) => r.recordName).sort();
+
 /// The records a finished draft should end up as (TransactionWriter.apply), and any categories
 /// that have to be added for them. `names` holds the record names for new records and `made` what
 /// was first made with them, both kept while the form is open so trying again can't add anything
