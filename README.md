@@ -3,8 +3,9 @@
 A browser version of Account Registry. Sign in with the Apple Account the app's iCloud Sync uses,
 and the site reads the household straight from iCloud (CloudKit JS): the owner's private database
 (including the separate zone a household moves to once it's shared), or the shared database for a
-household shared with you. Transactions can be added, and marked cleared and verified; everything
-else is view only. Nothing but display choices is saved in the browser.
+household shared with you. Transactions, accounts, categories, budgets, and balance updates can be
+added and changed; the other pages are view only. Nothing but display choices is saved in the
+browser.
 
 Hosted on GitHub Pages at https://money.fastnotes.info. Plain HTML, CSS, and JavaScript with no
 build step: edit the files and push.
@@ -75,8 +76,16 @@ that changes data (that's the read/write step below).
     and a subtle Card Tint start on, the way the site already looked; the app starts with both off.
     Hide Balances replaces amounts with “$•••” everywhere except the transaction form.
 
-11. **Next: accounts, then categories and budgets** (the app's Manage section). These are saved in
-    iCloud, so shared with the app.
+11. **Done: accounts, categories and budgets, and balance updates** (the app's Manage section, and
+    Update Balance on accounts tracked by hand). Saved in iCloud, so shared with the app, on the
+    same terms as transactions, with Undo.
+    - Deleting a category also clears it from everything that uses it, in the same all-or-nothing
+      save. iCloud takes at most 200 records at once, so a category used more than that can only be
+      hidden here, or deleted in the app.
+    - An amount for a single month is its own record, and the app expects one per month, so months
+      added in the app since the form opened count as a change.
+    - Undoing a new account or category is refused once something uses it.
+    - Accounts are closed here but deleted only in the app, which makes a safety backup first.
     - Staying in the app: iCloud Sync and sharing, notifications, Face ID, backups, and import.
 
 ## One-time setup
@@ -103,6 +112,9 @@ that changes data (that's the read/write step below).
 - `write.js`: saving records in the app's format. `edits.js`: what each change does, following the
   app's `TransactionWriter`. **When its rules change in the app, change them here too.**
 - `session.js`: saving one open form, and working out whether a save without an answer went through.
+- `manage.js`: the Accounts and Categories & Budgets pages. `itemforms.js`: the forms for accounts,
+  categories, and balance updates. `items.js`: their rules, from the app's `AccountDraft`,
+  `CategoryEditorView`, `BalanceUpdateView`, and `CategoryHistory`.
 - `editor.js`: the New Transaction and Edit Transaction form. `draft.js`: its rules, from the app's `TransactionDraft`,
   `TransactionType`, `PayeeIndex`, and `CategoryPicker`.
 - `records.js`: turning the app's `CD_` records into accounts, categories, transactions,

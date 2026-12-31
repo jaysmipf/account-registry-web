@@ -1,17 +1,20 @@
 // Account Registry on the web: the household's iCloud data. Sign in with the Apple Account the app
-// uses, and see the Dashboard and registers worked out the app's way. Transactions can be added,
-// edited, deleted, and marked cleared and verified; nothing is saved in the browser but display
-// choices.
+// uses, and see the Dashboard and registers worked out the app's way. Transactions, accounts,
+// categories, budgets, and balance updates can be changed; nothing is saved in the browser but
+// display choices.
 
 import { config } from "./config.js";
 import { CloudLoader, mergeSaved } from "./cloud.js";
 import { commit, changedRecord, replacedRecord, plainReason } from "./write.js";
 import { openEditor } from "./editor.js";
 import { EditSession } from "./session.js";
-import { setCleared, setVerified, undoing, partNames, wentThrough, renamed, restoredNames } from "./edits.js";
+import { setCleared, setVerified, undoing, isInUse, partNames, wentThrough, renamed, restoredNames } from "./edits.js";
+import { AccountSession, CategorySession, UpdateSession, accountDraft, categoryDraft, fullNameOf } from "./items.js";
+import { openAccountForm, openCategoryForm, openUpdateForm } from "./itemforms.js";
+import { accountsPage, categoriesPage } from "./manage.js";
 import { buildHousehold, groups, prettyName } from "./records.js";
 import { analyze, isZeroBalanceCard } from "./calc.js";
-import { el, amount, icon, kindIcons } from "./ui.js";
+import { el, amount, icon, kindIcons, exactMoney, shortDate } from "./ui.js";
 import { dashboardPage } from "./dashboard.js";
 import { registerPage } from "./register.js";
 import { recurringPage } from "./recurring.js";
@@ -299,7 +302,7 @@ let sample = null;
 /// Changes saved since signing in, newest last, so Undo can put them back.
 let undoStack = [];
 let isUndoing = false;
-/// Transactions being saved; their buttons wait.
+/// What's being saved; its buttons wait.
 const saving = new Set();
 /// Saving and refreshing take turns, so each starts from the latest records.
 let turn = Promise.resolve();
@@ -366,8 +369,11 @@ function undo(last) {
       // Split parts added or replaced since, such as in the app, count as a change too.
       const { parts } = last;
       const hasSameParts = !parts || String(partNames(state.model.source.records, parts.of)) === String([...parts.names].sort());
-      const step = isDone ? last.tried : hasSameParts ? undoing(last.step, recordNamed) : null;
-      if (!step && last !== undoStack.at(-1)) {
+      const inUse = !isDone && isInUse(last.step, state.model.source.records);
+      const step = isDone ? last.tried : hasSameParts && !inUse ? undoing(last.step, recordNamed) : null;
+      if (inUse) {
+        showError(`“${last.payee}” is in use now, so adding it wasn't undone. Undo or change what uses it first, or ${last.label === "Add Account" ? "close" : "hide"} it instead`);
+      } else if (!step && last !== undoStack.at(-1)) {
         showError(`“${last.payee || "Transfer"}” was changed again since, so it wasn't undone. If you changed it again here, undo the later change first`);
       } else if (!step) {
         remove();
@@ -394,27 +400,28 @@ function undo(last) {
 /// Reads what's new in iCloud before a save. True when it worked; sample data is always current.
 const readLatest = async () => isSample || load();
 
+/// Waits its turn, then does the work of a form or button. Returns the message to show, if any.
+const whenReady = (label, payee, work) => new Promise((resolve) => inTurn(async () => {
+  if (!state.model) return resolve(null); // Signed out meanwhile.
+  hideError();
+  setStatus("Saving…");
+  let result;
+  try {
+    result = await work();
+  } catch (error) {
+    console.error(`${label} didn't finish`, error);
+    result = { problem: "Something went wrong on this page. Close this, then Refresh to see whether it was saved." };
+  }
+  const { problem, step, parts } = result;
+  if (step && state.model) undoStack.push({ label, payee, step, parts, time: new Date() });
+  setStatus(problem ? "" : step ? `${label}: saved` : "No changes");
+  showUndo();
+  resolve(problem ?? null);
+}));
+
 /// Opens the form for a new transaction, or to edit or delete one. session.js does the saving.
 function openTransaction(transaction = null) {
   const session = new EditSession({ transaction, getModel: () => state.model, apply, load: readLatest });
-  /// Waits its turn, then does the work; the form shows the message it returns, if any.
-  const whenReady = (label, payee, work) => new Promise((resolve) => inTurn(async () => {
-    if (!state.model) return resolve(null); // Signed out meanwhile.
-    hideError();
-    setStatus("Saving…");
-    let result;
-    try {
-      result = await work();
-    } catch (error) {
-      console.error("Couldn't save the transaction", error);
-      result = { problem: "Something went wrong on this page. Choose Cancel, then Refresh to see whether it was saved." };
-    }
-    const { problem, step, parts } = result;
-    if (step && state.model) undoStack.push({ label, payee, step, parts, time: new Date() });
-    setStatus(problem ? "" : step ? `${label}: saved` : "No changes");
-    showUndo();
-    resolve(problem ?? null);
-  }));
   openEditor({
     model: state.model,
     account: currentRoute().account,
@@ -426,6 +433,60 @@ function openTransaction(transaction = null) {
   });
 }
 $("new-transaction").addEventListener("click", () => openTransaction());
+
+/// What a form for an account, category, or balance update needs to save.
+const saver = { getModel: () => state.model, apply, load: readLatest };
+/// Puts the keyboard back on the button that opened a form, or the page's button for new ones.
+const focusOn = (...ids) => () => ids.map((id) => document.getElementById(id)).find(Boolean)?.focus({ preventScroll: true });
+
+/// Changing accounts, categories, budgets, and balance updates (items.js has the rules).
+const managing = {
+  isSaving: (id) => saving.has(id),
+  openAccount(account = null) {
+    const session = new AccountSession({ account, ...saver });
+    openAccountForm({
+      account,
+      onSave: (draft) => whenReady(account ? "Edit Account" : "Add Account", prettyName(draft.name.trim()), () => session.save(draft)),
+      onClose: focusOn(`item-open-${account?.id}`, "new-item"),
+    });
+  },
+  openCategory(category = null) {
+    const session = new CategorySession({ category, ...saver });
+    openCategoryForm({
+      model: state.model, category,
+      onSave: (draft) => whenReady(category ? "Edit Category" : "Add Category", fullNameOf(draft), () => session.save(draft)),
+      onDelete: () => whenReady("Delete Category", category.fullName, () => session.remove()),
+      onClose: focusOn(`item-open-${category?.id}`, "new-item"),
+    });
+  },
+  updateBalance(account) {
+    const session = new UpdateSession({ account, ...saver });
+    openUpdateForm({
+      model: state.model, account,
+      onSave: (draft) => whenReady("Update Balance", account.title, () => session.save(draft)),
+      onClose: focusOn("update-balance"),
+    });
+  },
+  setClosed: (account, isClosed) => quickly(account.id, isClosed ? "Close Account" : "Reopen Account", account.title,
+    () => new AccountSession({ account, isForm: false, ...saver }).save({ ...accountDraft(account), isClosed })),
+  setHidden: (category, isHidden) => quickly(category.id, isHidden ? "Hide Category" : "Show Category", category.fullName,
+    () => new CategorySession({ category, isForm: false, ...saver }).save({ ...categoryDraft(category), isHidden })),
+  deleteUpdate(account, snapshot) {
+    if (!confirm(`Delete the ${shortDate(snapshot.date)} update?\n\n${account.title}, ${exactMoney(snapshot.cents)}. It will be deleted from the app on all your devices too. Undo can bring it back until you close this page.`)) return;
+    quickly(snapshot.id, "Delete Update", account.title, () => new UpdateSession({ account, snapshot, isForm: false, ...saver }).remove());
+  },
+};
+
+/// Saves a change made with a button on the page, which waits until it's done.
+async function quickly(id, label, name, work) {
+  const button = document.activeElement?.id;
+  saving.add(id);
+  redraw();
+  const problem = await whenReady(label, name, work);
+  saving.delete(id);
+  redraw(button);
+  if (problem) showError(problem);
+}
 
 /// Saves a step together to the household's place in iCloud and shows the result.
 async function apply({ update = [], create = [], remove = [] }) {
@@ -510,6 +571,8 @@ function currentRoute() {
   if (page === "liabilities") return { key: "liabilities", title: "Liabilities" };
   if (page === "payoff") return { key: "payoff", nav: "liabilities", title: "Payoff Plan" };
   if (page === "transactions") return { key: "all", title: "All Transactions" };
+  if (page === "accounts") return { key: "accounts", title: "Accounts" };
+  if (page === "categories") return { key: "categories", title: "Categories & Budgets" };
   if (page === "settings") return { key: "settings", title: "Settings" };
   if (page === "recurring") return { key: "recurring", title: "Recurring" };
   if (page === "forecast") return { key: "forecast", title: "Balance Forecast" };
@@ -529,7 +592,7 @@ function go(hash) {
 }
 
 /// The addresses of the sidebar's pages.
-const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events", goals: "#/goals", business: "#/business", budget: "#/budget", settings: "#/settings" };
+const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events", goals: "#/goals", business: "#/business", budget: "#/budget", accounts: "#/accounts", categories: "#/categories", settings: "#/settings" };
 
 const openAccount = (account) => go(`#/account/${encodeURIComponent(account.id)}`);
 
@@ -568,6 +631,8 @@ function renderPage(options = {}) {
   const model = state.model;
   const pages = {
     settings: () => settingsPage({ model, prefs, setPref, sections: sidebarSections, changes: undoStack, undo, isUndoing }),
+    accounts: () => accountsPage({ model, managing }),
+    categories: () => categoriesPage({ model, view, setView, managing }),
     dashboard: () => dashboardPage({ model, openAccount, openPage: (key) => go(routes[key]), prefs, setPref }),
     recurring: () => recurringPage({ model, view, setView, prefs, setPref }),
     forecast: () => forecastPage({ model, prefs, setPref }),
@@ -582,7 +647,7 @@ function renderPage(options = {}) {
   };
   if (route.key.startsWith("liability:")) pages[route.key] = () => liabilityDetailPage({ model, account: route.account, prefs, go });
   try {
-    page.replaceChildren((pages[route.key] ?? (() => registerPage({ model, account: route.account ?? null, view, setView, editing })))());
+    page.replaceChildren((pages[route.key] ?? (() => registerPage({ model, account: route.account ?? null, view, setView, editing, managing })))());
   } catch (error) {
     // A page that can't be drawn says so, instead of leaving the last page on screen.
     console.error(`Couldn't show ${route.title}`, error);
@@ -669,7 +734,9 @@ function renderSidebar() {
         amount(model.balance(account).cleared, "nav-amount")));
     }
   }
-  if (section("Manage")) list.append(navButton("settings", "Settings", "gear"));
+  if (section("Manage")) {
+    list.append(navButton("accounts", "Accounts", "cash"), navButton("categories", "Categories & Budgets", "tag"), navButton("settings", "Settings", "gear"));
+  }
   for (const button of list.querySelectorAll("[data-route]")) {
     button.setAttribute("aria-current", button.dataset.route === (route.nav ?? route.key) ? "page" : "false");
   }

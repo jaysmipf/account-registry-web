@@ -9,6 +9,8 @@ export const newRecordName = () => crypto.randomUUID().toUpperCase();
 export const field = {
   string: (value) => ({ value, type: "STRING" }),
   int: (value) => ({ value, type: "INT64" }),
+  /// iCloud reports a number with decimals as this type; pass the type of one already saved, if any.
+  double: (value, type = "DOUBLE") => ({ value, type }),
   bool: (value) => ({ value: value ? 1 : 0, type: "INT64" }),
   date: (value) => ({ value: value.getTime(), type: "TIMESTAMP" }),
 };

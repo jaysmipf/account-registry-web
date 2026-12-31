@@ -17,8 +17,8 @@ const clearedFilters = [
 /// The register's rows are worked out once per account and kept until the data changes.
 const cache = new WeakMap();
 
-export function registerPage({ model, account, view, setView, editing }) {
-  if (account?.isManual) return manualAccountPage(model, account);
+export function registerPage({ model, account, view, setView, editing, managing }) {
+  if (account?.isManual) return manualAccountPage(model, account, managing);
 
   let byAccount = cache.get(model);
   if (!byAccount) cache.set(model, byAccount = new Map());
@@ -33,7 +33,7 @@ export function registerPage({ model, account, view, setView, editing }) {
   const limit = view.limit ?? pageSize;
 
   const page = el("div", { className: "register" });
-  page.append(summaryBar(model, account, rows));
+  page.append(summaryBar(model, account, rows, managing));
 
   const search = el("input", {
     type: "search", placeholder: "Search To/From, category, notes, or amount", value: view.search ?? "",
@@ -115,7 +115,7 @@ function verifyButton(row, name, isSaving, editing) {
   }, icon("flagged"));
 }
 
-function summaryBar(model, account, rows) {
+function summaryBar(model, account, rows, managing) {
   const clearedCount = rows.filter((r) => r.isCleared).length;
   const pendingCount = rows.length - clearedCount;
   if (!account) {
@@ -131,8 +131,12 @@ function summaryBar(model, account, rows) {
         account.isClosed ? el("div", { className: "caption" }, "Closed") : null)),
     summaryItem("Cleared Balance", amount(balance.cleared)),
     summaryItem("Expected Balance", amount(balance.expected)),
-    summaryItem("Not Cleared", pendingCount.toLocaleString()));
+    summaryItem("Not Cleared", pendingCount.toLocaleString()),
+    editAccount(account, managing));
 }
+
+const editAccount = (account, managing) =>
+  el("button", { type: "button", id: `item-open-${account.id}`, className: "secondary small-button", "aria-haspopup": "dialog", onClick: () => managing.openAccount(account) }, "Edit Account");
 
 const summaryItem = (label, value) => el("div", { className: "summary-item" }, el("div", { className: "caption" }, label), el("div", { className: "summary-value" }, value));
 
@@ -140,7 +144,7 @@ const groupOf = (account) => ({ checking: "cash", savings: "cash", credit: "cred
 
 /// An investment or loan updated by hand: its balance updates, newest first, and the estimate
 /// for today from their trend.
-function manualAccountPage(model, account) {
+function manualAccountPage(model, account, managing) {
   const balance = model.balance(account);
   const prediction = predictManual(account.snapshots);
   const snapshots = [...account.snapshots].sort((a, b) => b.date - a.date);
@@ -150,14 +154,21 @@ function manualAccountPage(model, account) {
         el("div", { className: "caption" }, [kinds[account.kind]?.title, account.institution].filter(Boolean).join(" · "))),
       summaryItem("Last Update", amount(balance.cleared)),
       summaryItem("Estimated Today", amount(balance.expected)),
-      prediction?.monthlyChangeCents ? summaryItem("Trend per Month", amount(prediction.monthlyChangeCents)) : null),
+      prediction?.monthlyChangeCents ? summaryItem("Trend per Month", amount(prediction.monthlyChangeCents)) : null,
+      editAccount(account, managing),
+      el("button", { type: "button", id: "update-balance", className: "small-button", "aria-haspopup": "dialog", onClick: () => managing.updateBalance(account) }, "Update Balance")),
     snapshots.length === 0
       ? el("div", { className: "card empty" }, "No balance updates yet.")
-      : el("div", { className: "card table-card" }, el("table", { className: "register-table" },
-        el("thead", {}, el("tr", {}, el("th", {}, "Date"), el("th", { className: "number" }, "Balance"), el("th", { className: "number" }, "Change"))),
+      : el("div", { className: "card table-card" }, el("table", { className: "register-table updates" },
+        el("thead", {}, el("tr", {}, el("th", {}, "Date"), el("th", { className: "number" }, "Balance"), el("th", { className: "number" }, "Change"),
+          el("th", { className: "row-action" }, el("span", { className: "visually-hidden" }, "Delete")))),
         el("tbody", {}, snapshots.map((s, i) => {
           const previous = snapshots[i + 1];
           return el("tr", {}, el("td", {}, shortDate(s.date)), el("td", { className: "number" }, amount(s.cents)),
-            el("td", { className: "number" }, previous ? amount(s.cents - previous.cents) : el("span", { className: "muted" }, "—")));
+            el("td", { className: "number" }, previous ? amount(s.cents - previous.cents) : el("span", { className: "muted" }, "—")),
+            el("td", { className: "row-action" }, el("button", {
+              type: "button", id: `delete-update-${s.id}`, className: "link destructive", disabled: managing.isSaving(s.id),
+              "aria-label": `Delete the update for ${shortDate(s.date)}`, onClick: () => managing.deleteUpdate(account, s),
+            }, "Delete")));
         })))));
 }

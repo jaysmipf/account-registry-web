@@ -54,8 +54,19 @@ export const groupOf = (transaction) => new Map(
 export const pointingAt = (records, name) => records.filter(({ fields }) =>
   fields.CD_transaction?.value === name || fields.CD_transferPeer?.value === name);
 
-/// The record names of a transaction's split parts, in a fixed order for comparing.
-export const partNames = (records, name) => records.filter((r) => r.fields.CD_transaction?.value === name).map((r) => r.recordName).sort();
+/// The record names of a transaction's split parts, or a category's amounts for single months, in
+/// a fixed order for comparing.
+export const partNames = (records, name) => records.filter((r) => r.fields.CD_transaction?.value === name
+  || (r.recordType === "CD_BudgetAmount" && r.fields.CD_category?.value === name)).map((r) => r.recordName).sort();
+
+/// The records that use an account or category: transactions, split parts, recurring items, goals,
+/// and balance updates. A category's own monthly amounts don't count.
+export const usersOf = (records, name) => records.filter(({ recordType, fields }) => recordType !== "CD_BudgetAmount"
+  && [fields.CD_account, fields.CD_transferAccount, fields.CD_category].some((link) => link?.value === name));
+
+/// Whether something uses the account or category a step added by now, so Undo can't remove it.
+export const isInUse = (step, records) => Boolean(step.isWholeItem) && (step.create ?? []).some((made) =>
+  ["CD_Account", "CD_BudgetCategory"].includes(made.recordType) && usersOf(records, made.recordName).length > 0);
 
 /// The records a finished draft should end up as (TransactionWriter.apply), and any categories
 /// that have to be added for them. `names` holds the record names for new records and `made` what
@@ -258,8 +269,9 @@ export function undoing(step, recordNamed) {
   for (const record of step.create ?? []) {
     const now = recordNamed(record.recordName);
     if (!now || !Object.entries(record.fields).every(([key, set]) => isSame(now.fields[key], set))) return null;
-    // Other transactions may use a category that was added for a transfer, so it stays.
-    if (record.recordType !== "CD_BudgetCategory") result.remove.push(now);
+    // Other transactions may use a category that was added for a transfer, so it stays. One added
+    // on its own (`isWholeItem`) goes.
+    if (record.recordType !== "CD_BudgetCategory" || step.isWholeItem) result.remove.push(now);
   }
   for (const { recordType, recordName, fields } of step.remove ?? []) {
     result.create.push({ recordType, recordName, fields: Object.fromEntries(Object.entries(fields).filter(([key]) => isContent(key))) });
@@ -270,6 +282,7 @@ export function undoing(step, recordNamed) {
   // What the added records belong to may have been deleted since.
   const added = new Set(create.map((r) => r.recordName));
   const isThere = (link) => !link?.value || added.has(link.value) || recordNamed(link.value);
-  if (!create.every((r) => isThere(r.fields.CD_account) && isThere(r.fields.CD_transaction) && isThere(r.fields.CD_transferPeer))) return null;
+  if (!create.every((r) => isThere(r.fields.CD_account) && isThere(r.fields.CD_transaction) && isThere(r.fields.CD_transferPeer)
+    && (r.recordType !== "CD_BudgetAmount" || isThere(r.fields.CD_category)))) return null;
   return { update, create, remove };
 }

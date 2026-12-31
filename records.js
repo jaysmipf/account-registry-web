@@ -57,9 +57,11 @@ function household(byType, ledgerRecord, isShared) {
     const name = text(record, "name") || "Untitled Account";
     accounts.set(record.recordName, {
       id: record.recordName,
+      record,
       name,
       title: prettyName(name),
       institution: text(record, "institution"),
+      number: text(record, "number"),
       kind: kinds[kind] ? kind : "checking",
       accountClass: text(record, "classRaw") || kinds[kind]?.accountClass || "asset",
       ownership: text(record, "ownershipRaw") || null,
@@ -77,7 +79,7 @@ function household(byType, ledgerRecord, isShared) {
   for (const record of byType.CD_BalanceSnapshot ?? []) {
     const account = accounts.get(value(record, "account"));
     const day = date(record, "date");
-    if (account && day) account.snapshots.push({ date: day, cents: number(record, "balanceCents") });
+    if (account && day) account.snapshots.push({ id: record.recordName, record, account, date: day, cents: number(record, "balanceCents") });
   }
 
   // Categories, with budgets for specific months
@@ -87,6 +89,7 @@ function household(byType, ledgerRecord, isShared) {
     const name = text(record, "name");
     categories.set(record.recordName, {
       id: record.recordName,
+      record,
       group,
       name,
       fullName: !name || name === group ? group : `${group}::${name}`,
@@ -95,10 +98,13 @@ function household(byType, ledgerRecord, isShared) {
       excludeFromBudget: bool(record, "excludeFromBudget"),
       isHidden: bool(record, "isHidden"),
       budgetAmounts: new Map(),
+      budgetRecords: [],
     });
   }
   for (const record of byType.CD_BudgetAmount ?? []) {
-    categories.get(value(record, "category"))?.budgetAmounts.set(number(record, "month"), number(record, "amountCents"));
+    const category = categories.get(value(record, "category"));
+    category?.budgetAmounts.set(number(record, "month"), number(record, "amountCents"));
+    category?.budgetRecords.push(record);
   }
 
   // Recurring items

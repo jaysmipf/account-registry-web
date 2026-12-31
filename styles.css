@@ -692,3 +692,24 @@ button.link.destructive { color: var(--negative); }
 .style-preview .hero, .style-preview .card { padding: 12px; border-radius: var(--corner-tile); gap: 4px; box-shadow: none; }
 .style-preview .card { align-items: flex-end; font-weight: 600; }
 .style-preview .hero-number { font-size: 1.2rem; }
+
+/* Accounts, and Categories & Budgets */
+.manage { display: flex; flex-direction: column; gap: 18px; max-width: 760px; }
+.manage-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.manage-row { padding: 0; }
+.manage-row.inactive { opacity: 1; }
+.manage-row.inactive .manage-open > * { opacity: 0.55; }
+.manage-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 10px 0; }
+.manage-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.manage-title, .manage-text .caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manage-row .small-button { flex: 0 0 auto; min-width: 72px; }
+.form-section { display: flex; flex-direction: column; gap: 6px; }
+.form-section[hidden] { display: none; }
+.form-section > h3 { font-size: 0.95rem; padding: 0 4px; }
+.form-section > .caption { padding: 0 4px; }
+.form-value { padding: 6px 0; }
+.form-section .form-row:has(.switch) > label { flex: 1; }
+.form-section .form-row:has(.switch) > .form-control { flex: none; }
+.register-table .row-action { width: 1%; }
+.register-table .row-action button { padding: 0; line-height: inherit; }
+.register-table.updates tbody tr { cursor: default; }

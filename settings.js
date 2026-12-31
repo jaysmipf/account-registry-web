@@ -76,5 +76,5 @@ export function settingsPage({ model, prefs, setPref, sections, changes, undo, i
     section("Recent Changes", changeRows.length
       ? "Changes made on this website since you signed in, newest first. The list is cleared when you close or reload the page. The app’s own Recent Changes lists what was changed in the app."
       : null,
-      ...(changeRows.length ? changeRows : [el("p", { className: "muted setting-empty" }, "Transactions you add, edit, or delete here are listed until you close the page, so you can undo them.")])));
+      ...(changeRows.length ? changeRows : [el("p", { className: "muted setting-empty" }, "Changes you make to transactions, accounts, categories, and balances here are listed until you close the page, so you can undo them.")])));
 }
