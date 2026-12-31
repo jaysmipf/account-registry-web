@@ -11,34 +11,46 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <!-- RELEASE: ./bump-version.sh raises this number (here and in the import map) with each
        change, so browsers fetch the new files instead of a saved copy. -->
-  <link rel="stylesheet" href="styles.css?v=16">
+  <link rel="stylesheet" href="styles.css?v=17">
+  <!-- The saved light or dark mode and accent, before anything is drawn (style.js does the rest). -->
+  <script>
+    {
+      let prefs = {};
+      try { prefs = JSON.parse(localStorage.getItem("accountRegistryPrefs") ?? "{}"); } catch { /* start fresh */ }
+      const isDark = prefs.appearance === "dark" || (prefs.appearance !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.scheme = isDark ? "dark" : "light";
+      document.documentElement.dataset.accent = prefs.accent ?? "forest";
+    }
+  </script>
   <script type="importmap">
     {
       "imports": {
-        "./app.js": "./app.js?v=16",
-        "./budget.js": "./budget.js?v=16",
-        "./business.js": "./business.js?v=16",
-        "./calc.js": "./calc.js?v=16",
-        "./cloud.js": "./cloud.js?v=16",
-        "./config.js": "./config.js?v=16",
-        "./dashboard.js": "./dashboard.js?v=16",
-        "./dates.js": "./dates.js?v=16",
-        "./draft.js": "./draft.js?v=16",
-        "./editor.js": "./editor.js?v=16",
-        "./edits.js": "./edits.js?v=16",
-        "./events.js": "./events.js?v=16",
-        "./forecast.js": "./forecast.js?v=16",
-        "./goals.js": "./goals.js?v=16",
-        "./insights.js": "./insights.js?v=16",
-        "./liabilities.js": "./liabilities.js?v=16",
-        "./recurring.js": "./recurring.js?v=16",
-        "./records.js": "./records.js?v=16",
-        "./register.js": "./register.js?v=16",
-        "./session.js": "./session.js?v=16",
-        "./sample.js": "./sample.js?v=16",
-        "./trends.js": "./trends.js?v=16",
-        "./ui.js": "./ui.js?v=16",
-        "./write.js": "./write.js?v=16"
+        "./app.js": "./app.js?v=17",
+        "./budget.js": "./budget.js?v=17",
+        "./business.js": "./business.js?v=17",
+        "./calc.js": "./calc.js?v=17",
+        "./cloud.js": "./cloud.js?v=17",
+        "./config.js": "./config.js?v=17",
+        "./dashboard.js": "./dashboard.js?v=17",
+        "./dates.js": "./dates.js?v=17",
+        "./draft.js": "./draft.js?v=17",
+        "./editor.js": "./editor.js?v=17",
+        "./edits.js": "./edits.js?v=17",
+        "./events.js": "./events.js?v=17",
+        "./forecast.js": "./forecast.js?v=17",
+        "./goals.js": "./goals.js?v=17",
+        "./insights.js": "./insights.js?v=17",
+        "./liabilities.js": "./liabilities.js?v=17",
+        "./recurring.js": "./recurring.js?v=17",
+        "./records.js": "./records.js?v=17",
+        "./register.js": "./register.js?v=17",
+        "./session.js": "./session.js?v=17",
+        "./sample.js": "./sample.js?v=17",
+        "./settings.js": "./settings.js?v=17",
+        "./style.js": "./style.js?v=17",
+        "./trends.js": "./trends.js?v=17",
+        "./ui.js": "./ui.js?v=17",
+        "./write.js": "./write.js?v=17"
       }
     }
   </script>
@@ -84,6 +96,7 @@
         <span class="header-end">
           <span id="sync-status" class="caption" role="status"></span>
           <button id="new-transaction" type="button" class="small-button" hidden>New Transaction</button>
+          <button id="reveal" type="button" class="secondary small-button" hidden>Show Amounts</button>
           <button id="undo" type="button" class="secondary small-button" hidden>Undo</button>
           <button id="refresh" type="button" class="secondary small-button">Refresh</button>
         </span>
@@ -94,6 +107,6 @@
   </div>
 
   <script src="https://cdn.apple-cloudkit.com/ck/2/cloudkit.js"></script>
-  <script type="module" src="app.js?v=16"></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>

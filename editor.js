@@ -1,7 +1,7 @@
 // The New Transaction and Edit Transaction form, laid out like the app's TransactionEditorView. Its rules are in
 // draft.js; saving is app.js's job.
 
-import { el, icon, money } from "./ui.js";
+import { el, icon, plainMoney as money } from "./ui.js";
 import { transactionTypes } from "./records.js";
 import {
   newDraft, draftOf, matchingType, directionFor, parseCents, problems, usesCheckNumber, payeeIndex,

@@ -4,7 +4,7 @@
 import { compareNames } from "./records.js";
 import { today, dayKey, noon } from "./dates.js";
 import { field, newRecordName } from "./write.js";
-import { money } from "./ui.js";
+import { plainMoney as money } from "./ui.js";
 
 /// Which way money moves for each type; EFT can go either way (TransactionType.requiredDirection).
 const requiredDirection = { atm: "out", check: "out", debit: "out", withdrawal: "out", credit: "in", deposit: "in" };

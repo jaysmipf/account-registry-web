@@ -3,7 +3,7 @@
 // changes in the app, change it here too (the Swift type each copies is named on it).
 
 import { addDays, addMonths, daysBetween, daysInMonth, dayKey, monthKey, noon, normalize, startOfDay, startOfMonth, today } from "./dates.js";
-import { compareNames, frequencies, perYear, prettyName } from "./records.js";
+import { compareNames, frequencies, perYear, prettyName, transactionTypes } from "./records.js";
 
 /// Everything the pages read, worked out once each time the data arrives.
 export function analyze(household) {
@@ -1055,4 +1055,24 @@ export function eventCountdownText(daysUntil) {
   if (daysUntil === 0) return "Today";
   if (daysUntil === 1) return "Tomorrow";
   return `${daysUntil} days`;
+}
+
+// MARK: Export (TransactionExporter)
+
+const whoTitles = { joint: "Joint", jay: "Jay", dara: "Dara" };
+const csvCell = (value) => (/[,"\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+
+/// Every transaction in the sheet's column layout, newest first.
+export function transactionsCSV(model) {
+  const dollars = (cents) => (cents / 100).toFixed(2);
+  const lines = ["Date,Account,Type,Check No.,Who,To/From,Notes,Category,Amount,Cleared"];
+  for (const t of [...model.transactions].sort((a, b) => b.date - a.date)) {
+    lines.push([
+      `${t.date.getMonth() + 1}/${t.date.getDate()}/${t.date.getFullYear()}`, t.account.name, transactionTypes[t.type] ?? "", t.checkNumber,
+      whoTitles[t.who] ?? "", t.payee, t.notes,
+      t.splits.length ? t.splits.map((s) => `${s.category?.fullName ?? "Uncategorized"} ${dollars(s.amountCents)}`).join("; ") : t.category?.fullName ?? "",
+      dollars(t.amountCents), t.isCleared ? "X" : "",
+    ].map(csvCell).join(","));
+  }
+  return `${lines.join("\n")}\n`;
 }

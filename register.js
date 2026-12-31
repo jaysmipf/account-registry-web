@@ -2,7 +2,7 @@
 // RegisterScreen), with the same search and cleared filter. Manual accounts (investments and
 // loans) show their balance updates instead.
 
-import { el, amount, money, icon, badge, colors, kindIcons, shortDate } from "./ui.js";
+import { el, exactAmount as amount, exactMoney as money, plainMoney, icon, badge, colors, kindIcons, shortDate } from "./ui.js";
 import { registerRows, rowMatches, predictManual } from "./calc.js";
 import { kinds, prettyName, transactionTypes } from "./records.js";
 
@@ -29,7 +29,7 @@ export function registerPage({ model, account, view, setView, editing }) {
   const query = (view.search ?? "").trim();
   const filter = view.cleared ?? "all";
   const visible = rows.filter((row) =>
-    (filter === "all" || (filter === "cleared") === row.isCleared) && (!query || rowMatches(row, query, money)));
+    (filter === "all" || (filter === "cleared") === row.isCleared) && (!query || rowMatches(row, query, plainMoney)));
   const limit = view.limit ?? pageSize;
 
   const page = el("div", { className: "register" });

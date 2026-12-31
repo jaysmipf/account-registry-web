@@ -23,6 +23,8 @@ import { eventsPage } from "./events.js";
 import { goalsPage } from "./goals.js";
 import { businessPage } from "./business.js";
 import { budgetPage } from "./budget.js";
+import { settingsPage } from "./settings.js";
+import { applyStyle, styleDefaults } from "./style.js";
 import { sampleSources } from "./sample.js";
 
 const $ = (id) => document.getElementById(id);
@@ -39,16 +41,43 @@ const state = {
   views: {},
 };
 
-// MARK: Display choices (the app's dashboard toggles), saved in this browser
+// MARK: Display choices (the app's Settings and dashboard toggles), saved in this browser
 
 const prefsKey = "accountRegistryPrefs";
-const prefs = { balancesExpanded: false, hideZeroCards: true, ...JSON.parse(localStorage.getItem(prefsKey) ?? "{}") };
+const prefs = {
+  balancesExpanded: false, hideZeroCards: true, showsClosedAccounts: false, startScreen: "dashboard", sidebarHidden: [], ...styleDefaults, ...JSON.parse(localStorage.getItem(prefsKey) ?? "{}"),
+};
 function setPref(key, value) {
   prefs[key] = value;
   localStorage.setItem(prefsKey, JSON.stringify(prefs));
-  renderSidebar();
-  renderPage({ keepScroll: true });
+  if (key === "hidesBalances") isRevealed = false;
+  restyle();
 }
+
+/// Amounts shown for now despite Hide Balances.
+let isRevealed = false;
+
+/// Draws everything again with the current choices, leaving the keyboard where it is.
+function restyle() {
+  applyStyle(prefs, isRevealed);
+  $("reveal").hidden = !prefs.hidesBalances;
+  $("reveal").textContent = isRevealed ? "Hide Amounts" : "Show Amounts";
+  if (!state.model) return;
+  const keepFocus = document.activeElement?.id;
+  renderSidebar();
+  renderPage({ keepScroll: true, keepFocus });
+}
+
+$("reveal").addEventListener("click", () => {
+  isRevealed = !isRevealed;
+  restyle();
+});
+// Leaving the page covers amounts again, like the app going to the background.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden || !isRevealed) return;
+  isRevealed = false;
+  restyle();
+});
 
 // MARK: iCloud
 
@@ -269,6 +298,7 @@ $("refresh").addEventListener("click", () => {
 let sample = null;
 /// Changes saved since signing in, newest last, so Undo can put them back.
 let undoStack = [];
+let isUndoing = false;
 /// Transactions being saved; their buttons wait.
 const saving = new Set();
 /// Saving and refreshing take turns, so each starts from the latest records.
@@ -305,7 +335,7 @@ function edit({ id, payee }, label, makeChanges) {
       const transaction = state.model?.transactions.find((t) => t.id === id);
       const changes = transaction ? makeChanges(transaction) : [];
       if (changes.length && await save({ update: changes }, `“${payee || "Transfer"}”`)) {
-        undoStack.push({ label, payee, step: { update: changes } });
+        undoStack.push({ label, payee, step: { update: changes }, time: new Date() });
         setStatus(`${label}: saved`);
       }
     } finally {
@@ -316,12 +346,17 @@ function edit({ id, payee }, label, makeChanges) {
   });
 }
 
-$("undo").addEventListener("click", () => {
-  $("undo").disabled = true;
+$("undo").addEventListener("click", () => undo(undoStack.at(-1)));
+
+/// Puts back a change: the newest one from the Undo button, or any from Settings.
+function undo(last) {
+  const button = document.activeElement?.id;
+  isUndoing = $("undo").disabled = true;
+  redraw();
   inTurn(async () => {
+    const remove = () => { undoStack = undoStack.filter((entry) => entry !== last); };
     try {
-      const last = undoStack.at(-1);
-      if (!last || !state.model) return;
+      if (!undoStack.includes(last) || !state.model) return;
       // Start from the latest version, which also shows whether an earlier try did go through.
       hideError();
       if (!await readLatest() || !state.model) return;
@@ -332,11 +367,13 @@ $("undo").addEventListener("click", () => {
       const { parts } = last;
       const hasSameParts = !parts || String(partNames(state.model.source.records, parts.of)) === String([...parts.names].sort());
       const step = isDone ? last.tried : hasSameParts ? undoing(last.step, recordNamed) : null;
-      if (!step) {
-        undoStack.pop();
+      if (!step && last !== undoStack.at(-1)) {
+        showError(`“${last.payee || "Transfer"}” was changed again since, so it wasn't undone. If you changed it again here, undo the later change first`);
+      } else if (!step) {
+        remove();
         showError(`“${last.payee || "Transfer"}” was changed again since, so it wasn't undone`);
       } else if (isDone || await save(last.tried = step, `“${last.payee || "Transfer"}”`)) {
-        undoStack.pop();
+        remove();
         // A transaction that was added back has a new record name; earlier changes to it follow.
         const names = restoredNames(last.step);
         const name = (old) => names.get(old) ?? old;
@@ -347,12 +384,12 @@ $("undo").addEventListener("click", () => {
         setStatus(`Undid ${last.label}`);
       }
     } finally {
-      $("undo").disabled = false;
+      isUndoing = $("undo").disabled = false;
       showUndo();
-      redraw();
+      redraw(button);
     }
   });
-});
+}
 
 /// Reads what's new in iCloud before a save. True when it worked; sample data is always current.
 const readLatest = async () => isSample || load();
@@ -373,7 +410,7 @@ function openTransaction(transaction = null) {
       result = { problem: "Something went wrong on this page. Choose Cancel, then Refresh to see whether it was saved." };
     }
     const { problem, step, parts } = result;
-    if (step && state.model) undoStack.push({ label, payee, step, parts });
+    if (step && state.model) undoStack.push({ label, payee, step, parts, time: new Date() });
     setStatus(problem ? "" : step ? `${label}: saved` : "No changes");
     showUndo();
     resolve(problem ?? null);
@@ -452,9 +489,16 @@ function startSample() {
 
 // MARK: Pages
 
+/// The page to open to, from Settings: a screen, or an account's register while it's open.
+function startHash() {
+  const [screen, id] = prefs.startScreen.split(":");
+  if (screen !== "account") return routes[screen] ?? routes.dashboard;
+  return state.model?.registerAccounts.some((a) => a.id === id) ? `#/account/${encodeURIComponent(id)}` : routes.dashboard;
+}
+
 /// The page from the address: #/dashboard, #/transactions, or #/account/<id>.
 function currentRoute() {
-  const [, page = "dashboard", id] = location.hash.split("/");
+  const [, page = "dashboard", id] = (location.hash || startHash()).split("/");
   if (page === "account" && id) {
     const account = state.model?.accounts.find((a) => a.id === decodeURIComponent(id));
     if (account) return { key: `account:${account.id}`, title: account.title, account };
@@ -466,6 +510,7 @@ function currentRoute() {
   if (page === "liabilities") return { key: "liabilities", title: "Liabilities" };
   if (page === "payoff") return { key: "payoff", nav: "liabilities", title: "Payoff Plan" };
   if (page === "transactions") return { key: "all", title: "All Transactions" };
+  if (page === "settings") return { key: "settings", title: "Settings" };
   if (page === "recurring") return { key: "recurring", title: "Recurring" };
   if (page === "forecast") return { key: "forecast", title: "Balance Forecast" };
   if (page === "events") return { key: "events", title: "Upcoming Events" };
@@ -484,7 +529,7 @@ function go(hash) {
 }
 
 /// The addresses of the sidebar's pages.
-const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events", goals: "#/goals", business: "#/business", budget: "#/budget" };
+const routes = { dashboard: "#/dashboard", all: "#/transactions", recurring: "#/recurring", forecast: "#/forecast", insights: "#/insights", trends: "#/trends", liabilities: "#/liabilities", events: "#/events", goals: "#/goals", business: "#/business", budget: "#/budget", settings: "#/settings" };
 
 const openAccount = (account) => go(`#/account/${encodeURIComponent(account.id)}`);
 
@@ -522,6 +567,7 @@ function renderPage(options = {}) {
   };
   const model = state.model;
   const pages = {
+    settings: () => settingsPage({ model, prefs, setPref, sections: sidebarSections, changes: undoStack, undo, isUndoing }),
     dashboard: () => dashboardPage({ model, openAccount, openPage: (key) => go(routes[key]), prefs, setPref }),
     recurring: () => recurringPage({ model, view, setView, prefs, setPref }),
     forecast: () => forecastPage({ model, prefs, setPref }),
@@ -552,7 +598,7 @@ function renderPage(options = {}) {
     const field = document.getElementById(options.keepFocus);
     if (field && field !== document.activeElement) {
       field.focus({ preventScroll: true });
-      field.setSelectionRange?.(field.value.length, field.value.length);
+      if (["text", "search"].includes(field.type)) field.setSelectionRange(field.value.length, field.value.length);
     }
   }
 }
@@ -605,7 +651,7 @@ function renderSidebar() {
   list.append(navButton("dashboard", "Dashboard", "dashboard"));
   list.append(navButton("all", "All Transactions", "list"));
   for (const { title, entries } of sidebarSections) {
-    const available = entries.filter(([key]) => routes[key]);
+    const available = entries.filter(([key]) => routes[key] && !prefs.sidebarHidden.includes(key));
     if (!available.length) continue;
     if (!section(title)) continue;
     for (const [key, label, iconName] of available) list.append(navButton(key, label, iconName));
@@ -613,16 +659,17 @@ function renderSidebar() {
   const route = currentRoute();
   for (const group of groups) {
     // $0 cards follow Hide $0 Credit Cards, unless one is open.
-    const accounts = model.openAccounts.filter((a) => groupKey(a) === group.key
+    const accounts = (prefs.showsClosedAccounts ? model.accounts : model.openAccounts).filter((a) => groupKey(a) === group.key
       && !(prefs.hideZeroCards && isZeroBalanceCard(model, a) && route.account !== a));
     if (!accounts.length) continue;
-    const total = accounts.reduce((sum, a) => sum + model.balance(a).cleared, 0);
+    const total = accounts.filter((a) => !a.isClosed).reduce((sum, a) => sum + model.balance(a).cleared, 0);
     if (!section(group.title, amount(total, "nav-amount section-total"))) continue;
     for (const account of accounts) {
-      list.append(navButton(`account:${account.id}`, account.title, kindIcons[account.kind],
+      list.append(navButton(`account:${account.id}`, account.isClosed ? `${account.title} · Closed` : account.title, kindIcons[account.kind],
         amount(model.balance(account).cleared, "nav-amount")));
     }
   }
+  if (section("Manage")) list.append(navButton("settings", "Settings", "gear"));
   for (const button of list.querySelectorAll("[data-route]")) {
     button.setAttribute("aria-current", button.dataset.route === (route.nav ?? route.key) ? "page" : "false");
   }
@@ -667,7 +714,9 @@ function showError(message, error) {
 
 function hideError() { $("error").hidden = true; }
 
-// Light and dark mode change the chart, so draw again.
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.model) renderPage({ keepScroll: true }); });
+// With Appearance on Automatic, the page follows the computer's light and dark mode.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", restyle);
+
+restyle();
 
 start();

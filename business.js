@@ -2,7 +2,7 @@
 // expenses and income, month by month for a tax year, with the CSV export. The settings (which
 // bills, what percent) are set in the app.
 
-import { el, amount, money, badge, colors, selectChip, formatDate } from "./ui.js";
+import { el, amount, money, badge, colors, selectChip, formatDate, download } from "./ui.js";
 import { businessReport, businessCSV } from "./calc.js";
 import { prettyName } from "./records.js";
 
@@ -29,15 +29,6 @@ export function businessPage({ model, view, setView }) {
   page.append(el("div", { className: "wide-table" }, monthGrid(report)));
   page.append(el("div", { className: "narrow-list" }, report.months.map((m) => monthCard(m, report.payees))));
   return page;
-}
-
-function download(name, text) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-  const link = el("a", { href: url, download: name });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function summaryCard(report) {

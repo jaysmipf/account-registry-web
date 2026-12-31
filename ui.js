@@ -31,17 +31,38 @@ const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "
 const wholeCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const compactCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
 
-/// "$1,234.56", or "-$1,234.56" for negatives (the app's Money.format).
-export function money(cents, { whole = false } = {}) {
+/// How amounts read, from Settings (style.js sets it).
+export const amountStyle = { showsCents: true, usesParentheses: false, isHidden: false };
+const covered = "$•••";
+
+/// "$1,234.56", or "-$1,234.56" for negatives (the app's Money.format), following Settings.
+export function money(cents, { whole = !amountStyle.showsCents } = {}) {
+  if (amountStyle.isHidden) return covered;
   const text = (whole ? wholeCurrency : currency).format(Math.abs(cents) / 100);
-  return cents < 0 ? `-${text}` : text;
+  return cents >= 0 ? text : amountStyle.usesParentheses ? `(${text})` : `-${text}`;
 }
 
-export const compactMoney = (cents) => compactCurrency.format(cents / 100);
+/// For registers, which always show cents.
+export const exactMoney = (cents) => money(cents, { whole: false });
+
+/// For typing and searching: always cents and a minus sign, and never covered.
+export const plainMoney = (cents) => `${cents < 0 ? "-" : ""}${currency.format(Math.abs(cents) / 100)}`;
+
+export const compactMoney = (cents) => (amountStyle.isHidden ? covered : compactCurrency.format(cents / 100));
 
 /// An amount, red when negative like the app's AmountText.
-export function amount(cents, className = "") {
-  return el("span", { className: `amount ${cents < 0 ? "negative" : ""} ${className}`.trim() }, money(cents));
+export function amount(cents, className = "", format = money) {
+  return el("span", { className: `amount ${cents < 0 ? "negative" : ""} ${className}`.trim() }, format(cents));
+}
+
+export const exactAmount = (cents, className) => amount(cents, className, exactMoney);
+
+/// Saves text as a file in the browser's downloads.
+export function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const link = el("a", { href: url, download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export const formatDate = (date, options) => date.toLocaleDateString("en-US", options);
@@ -91,6 +112,11 @@ const paths = {
   calendar: "M4 6h16v14H4zM4 10h16M8 3.5v4M16 3.5v4",
   target: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2",
   pie: "M12 3v9h9M12 3a9 9 0 1 0 9 9",
+  gear: "M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2",
+  eyeSlash: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M4 4l16 16",
+  contrast: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 3v18M15 5.5v13M18 8v8",
+  palette: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2.2-.6-1.4.3-2.8 2-2.8H18a3 3 0 0 0 3-3.5C20.5 7 16.5 3 12 3M7.5 11.5h.01M10.5 7.5h.01M15 7.5h.01",
+  gradient: "M4 5h16v14H4zM4 9.5h16M4 13h16M4 16h16",
   barAxis: "M4 4v16h16M8.5 16v-4M12.5 16V8M16.5 16v-6",
 };
 

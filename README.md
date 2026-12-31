@@ -69,12 +69,14 @@ that changes data (that's the read/write step below).
    Every save is all or nothing and carries each record's change tag, so iCloud refuses it if
    another device changed the record first. Web changes don't appear in the app's Recent Changes.
 
-10. **Later: Settings,** after transaction editing is finished. The app keeps most settings on each
-    device, not in iCloud, so the website's would be its own, saved in the browser.
-    - To bring over: Style (appearance, accent, gradients, card tint, compact rows), Amounts
-      (negatives, cents, Hide Balances), Display (closed accounts, start screen), which sidebar
-      items show, exports, and a Recent Changes list for the website's own changes.
-    - Saved in iCloud, so shared with the app: managing accounts, categories, and budgets.
+10. **Done: Settings.** Style, Amounts, which sidebar items show, closed accounts, start screen, the
+    transactions export, and the changes made on this website, each with Undo. The app keeps these
+    on each device, not in iCloud, so the website's are its own, saved in the browser. Gradients
+    and a subtle Card Tint start on, the way the site already looked; the app starts with both off.
+    Hide Balances replaces amounts with “$•••” everywhere except the transaction form.
+
+11. **Next: accounts, then categories and budgets** (the app's Manage section). These are saved in
+    iCloud, so shared with the app.
     - Staying in the app: iCloud Sync and sharing, notifications, Face ID, backups, and import.
 
 ## One-time setup
@@ -97,6 +99,7 @@ that changes data (that's the read/write step below).
 - `app.js`: sign-in and sign-out, the sidebar, pages, loading, and signing out after 30
   minutes with no activity (`config.idleSignOutMinutes`).
 - `cloud.js`: reading the records from iCloud (nothing cached in the browser).
+- `settings.js`: the Settings page. `style.js`: its look and amount choices, drawn by `styles.css`.
 - `write.js`: saving records in the app's format. `edits.js`: what each change does, following the
   app's `TransactionWriter`. **When its rules change in the app, change them here too.**
 - `session.js`: saving one open form, and working out whether a save without an answer went through.
