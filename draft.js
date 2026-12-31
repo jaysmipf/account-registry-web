@@ -3,7 +3,7 @@
 
 import { compareNames } from "./records.js";
 import { today, dayKey, noon } from "./dates.js";
-import { field, newRecord } from "./write.js";
+import { field, newRecordName } from "./write.js";
 import { money } from "./ui.js";
 
 /// Which way money moves for each type; EFT can go either way (TransactionType.requiredDirection).
@@ -20,16 +20,30 @@ export const directionFor = (type, direction) => requiredDirection[type] ?? dire
 export const newDraft = (accountID) => ({
   accountID, type: "debit", direction: "out", amount: "", date: dayKey(today()), payee: "",
   categoryID: null, checkNumber: "", notes: "", isCleared: false, isVerified: true,
+  /// The other account when the type is "transfer".
+  transferAccountID: null,
+  /// Parts in different categories, [{ id, categoryID, amount, notes }]; empty when it isn't split.
+  splits: [],
 });
+
+export const newPart = (categoryID = null, amount = "") => ({ id: newRecordName(), categoryID, amount, notes: "" });
 
 /// A transaction as the form shows it (TransactionDraft(editing:)). An old type and direction that
 /// disagree are left alone until one of them is changed.
 export const draftOf = (t) => ({
-  accountID: t.account.id, type: t.type, amount: money(Math.abs(t.amountCents)),
+  accountID: t.account.id, type: t.peer ? "transfer" : t.type, amount: money(Math.abs(t.amountCents)),
   direction: t.amountCents === 0 ? directionFor(t.type, "out") : t.amountCents < 0 ? "out" : "in",
   date: dayKey(t.date), payee: t.payee, categoryID: t.category?.id ?? null, checkNumber: t.checkNumber,
   notes: t.notes, isCleared: t.isCleared, isVerified: !t.needsReview,
+  transferAccountID: t.peer?.account.id ?? null,
+  splits: t.splits.map((s) => ({ id: s.id, categoryID: s.category?.id ?? null, amount: money(Math.abs(s.amountCents)), notes: s.notes })),
 });
+
+export const isSameDraft = (a, b) => Object.keys(a).every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+
+/// Cents the parts don't cover yet; negative when they're more than the amount.
+export const unassignedCents = (draft) =>
+  (parseCents(draft.amount) ?? 0) - draft.splits.reduce((sum, part) => sum + (parseCents(part.amount) ?? 0), 0);
 
 /// "1,234.5" or "$1234.50" as whole cents; null for anything that isn't an amount above zero.
 export function parseCents(text) {
@@ -52,7 +66,16 @@ export function problems(draft, original) {
   if (!draft.accountID) result.account = "Choose an account.";
   if (parseCents(draft.amount) == null && draft.amount !== original?.amount) result.amount = "Enter an amount above zero, like 12.34. Use Money Out or Money In instead of a minus sign.";
   if (!parseDay(draft.date)) result.date = "Choose a date.";
+  if (draft.type === "transfer") {
+    if (!draft.transferAccountID) result.transferAccountID = "Choose the other account.";
+    return result;
+  }
   if (!draft.payee.trim() && draft.payee !== original?.payee) result.payee = "Enter who the money went to or came from.";
+  if (draft.splits.length) {
+    if (draft.splits.some((part) => !part.categoryID)) result.splits = "Choose a category for each part.";
+    else if (draft.splits.some((part) => parseCents(part.amount) == null)) result.splits = "Enter an amount above zero for each part.";
+    else if (unassignedCents(draft) !== 0) result.splits = "The parts need to add up to the amount.";
+  }
   return result;
 }
 
@@ -108,12 +131,13 @@ export function categorySuggestions(categories, text, limit = 8) {
     .slice(0, limit);
 }
 
-/// The record for a finished draft, with the same fields the app fills in (TransactionWriter).
-export function transactionRecord(draft, account, recordName) {
+/// The fields of a new transaction, the same ones the app fills in (TransactionWriter). Transfers
+/// get the rest in edits.js.
+export function transactionFields(draft, account) {
   const cents = parseCents(draft.amount);
-  return newRecord("LedgerTransaction", recordName, {
+  return {
     account: field.string(draft.accountID),
-    category: draft.categoryID ? field.string(draft.categoryID) : null,
+    category: draft.categoryID && !draft.splits.length ? field.string(draft.categoryID) : null,
     date: field.date(parseDay(draft.date)),
     createdAt: field.date(new Date()),
     typeRaw: field.string(draft.type),
@@ -123,5 +147,5 @@ export function transactionRecord(draft, account, recordName) {
     checkNumber: field.string(usesCheckNumber(draft, account) ? draft.checkNumber.trim() : ""),
     isCleared: field.bool(draft.isCleared),
     needsReview: field.bool(!draft.isVerified && !draft.isCleared),
-  });
+  };
 }

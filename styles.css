@@ -266,8 +266,9 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .register-table .category, .register-table .account { color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .register-table .balance { color: var(--muted); }
 .register-table tr.future td { font-style: normal; }
-.payee-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.payee-button { background: none; color: inherit; font: inherit; text-align: left; padding: 0; border-radius: 4px; }
+.payee-name { display: flex; align-items: center; gap: 6px; }
+.payee-name .icon { flex-shrink: 0; }
+.payee-button { background: none; color: inherit; font: inherit; text-align: left; padding: 0; border-radius: 4px; min-width: 0; }
 .register-table tbody tr { cursor: pointer; }
 .register-table tbody tr:hover td { background: var(--fill); }
 /* The New Transaction and Edit Transaction form */
@@ -308,6 +309,17 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .suggestions li { padding: 7px 8px; border-radius: 6px; font-size: 0.92rem; cursor: pointer; }
 .suggestions li:hover, .suggestions li[aria-selected="true"] { background: var(--selected); }
 .suggestions li.none { color: var(--muted); cursor: default; background: none; }
+.form-note { padding: 0 0 10px; }
+.split-group { display: flex; flex-direction: column; align-items: stretch; }
+.split-group > button.link { align-self: flex-start; margin: 8px 0; }
+.part-fields { display: flex; gap: 8px; align-items: center; }
+.form-control .part-fields .part-amount { flex: 0 0 104px; width: 104px; text-align: right; }
+.part-fields input { min-width: 0; }
+.split-buttons { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 0; border-top: 0.5px solid var(--border); }
+button.link.destructive { color: var(--negative); }
+.choices[open] { display: flex; flex-direction: column; gap: 12px; width: min(400px, calc(100vw - 24px)); }
+.choices p { font-size: 0.92rem; }
+.choices .destructive { color: var(--negative); }
 .form-buttons { display: flex; justify-content: flex-end; gap: 10px; }
 .form-buttons .destructive { color: var(--negative); margin-right: auto; }
 

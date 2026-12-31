@@ -52,9 +52,36 @@ export class SaveError extends Error {
 
 const codeOf = (error) => error?.serverErrorCode || error?.ckErrorCode || "UNKNOWN";
 
-/// Saves everything together or not at all. Returns the saved records with their new change tags;
-/// `isWhole` marks the replaced ones, whose missing fields are empty rather than unchanged.
-export async function commit(database, zoneID, { create = [], update = [], replace = [], remove = [] }) {
+/// iCloud turned a save away because it was busy, often with a change from the app arriving at the
+/// same moment ("Sync zone CAS Op-Lock failed"). Nothing was saved, so it's fine to send again.
+const isBusy = (code, reason) => ["TRY_AGAIN_LATER", "THROTTLED"].includes(code) || /op-lock|concurrent write|retry request/i.test(reason ?? "");
+const busyWaits = [1000, 2000, 4000];
+
+/// What went wrong and what to do about it, without iCloud's technical wording.
+export function plainReason(error) {
+  const code = error?.code ?? codeOf(error);
+  if (isBusy(code, error?.message ?? error?.reason)) return "iCloud is still busy with another change, such as one you just made in the app. Wait a few seconds, then try again.";
+  if (code.startsWith?.("AUTHENTICATION")) return "Your iCloud sign-in has ended. Reload this page and sign in again.";
+  if (code === "QUOTA_EXCEEDED") return "Your iCloud storage is full.";
+  if (code === "ACCESS_DENIED") return "This Apple Account isn’t allowed to change this household.";
+  return "iCloud didn’t answer as expected. Check your connection, then try again.";
+}
+
+/// Saves everything together or not at all, waiting and sending it again when iCloud is busy.
+/// Returns the saved records with their new change tags; `isWhole` marks the replaced ones, whose
+/// missing fields are empty rather than unchanged.
+export async function commit(database, zoneID, step) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await commitOnce(database, zoneID, step);
+    } catch (error) {
+      if (!isBusy(error.code, error.message) || attempt === busyWaits.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, busyWaits[attempt]));
+    }
+  }
+}
+
+async function commitOnce(database, zoneID, { create = [], update = [], replace = [], remove = [] }) {
   const batch = database.newRecordsBatch({ atomic: true, zoneID });
   if (create.length) batch.create(create);
   if (update.length) batch.update(update);
@@ -71,6 +98,7 @@ export async function commit(database, zoneID, { create = [], update = [], repla
   if (response.hasErrors) {
     // In a batch that failed together, the other records only say so; report the actual cause.
     const cause = response.errors.find((e) => codeOf(e) !== "ATOMIC_ERROR" && codeOf(e) !== "ATOMIC_FAILURE") ?? response.errors[0];
+    if (isBusy(codeOf(cause), cause?.reason)) throw new SaveError("TRY_AGAIN_LATER", cause?.reason);
     // iCloud calls adding a record that's already there a conflict.
     const onlyAdds = !update.length && !replace.length && !remove.length;
     throw new SaveError(onlyAdds && codeOf(cause) === "CONFLICT" ? "EXISTS" : codeOf(cause), cause?.reason);

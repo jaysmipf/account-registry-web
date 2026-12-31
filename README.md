@@ -57,8 +57,11 @@ that changes data (that's the read/write step below).
    - **Done: edit and delete ordinary transactions,** by clicking a row. Only the changed fields are
      saved, except that emptying a field (category to None) replaces the whole record, the way Apple
      documents. Undo adds a deleted transaction back under a new record name.
-   - Next: transfers, card payments, and splits (they open a note to use the app for now). Then
-     remove `write-test.*`.
+   - **Done: transfers, card payments, and splits.** Both sides of a transfer, or a transaction and
+     its parts, are saved in one all-or-nothing step, with the app's categories and To/From names.
+     Deleting a transfer asks about the other side, like the app.
+   - When iCloud is busy with another change (“Op-Lock failed”), a save waits and is sent again, up
+     to three more times. Messages never show iCloud's technical wording; that's in the console.
 
    Every save is all or nothing and carries each record's change tag, so iCloud refuses it if
    another device changed the record first. Web changes don't appear in the app's Recent Changes.
@@ -93,9 +96,9 @@ that changes data (that's the read/write step below).
 - `cloud.js`: reading the records from iCloud (nothing cached in the browser).
 - `write.js`: saving records in the app's format. `edits.js`: what each change does, following the
   app's `TransactionWriter`. **When its rules change in the app, change them here too.**
+- `session.js`: saving one open form, and working out whether a save without an answer went through.
 - `editor.js`: the New Transaction and Edit Transaction form. `draft.js`: its rules, from the app's `TransactionDraft`,
   `TransactionType`, `PayeeIndex`, and `CategoryPicker`.
-- `write-test.html`, `write-test.js`: a temporary page that tests saving to Development.
 - `records.js`: turning the app's `CD_` records into accounts, categories, transactions,
   recurring items, and events; picks the household like the app (shared first).
 - `calc.js`: the app's calculations, each naming the Swift type it copies. **When a rule

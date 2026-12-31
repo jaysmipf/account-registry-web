@@ -1,0 +1,95 @@
+// Saving one open transaction form. Everything a transaction needs (the other side of a transfer,
+// split parts, a new category) is saved together or not at all, and only if nobody changed it
+// since the form opened. When a save ends without word from iCloud, the next try first checks
+// whether it went through, so nothing is saved twice.
+
+import { newRecordName, plainReason } from "./write.js";
+import { groupOf, planned, otherSideAlone, stepBetween, isEmpty, matches } from "./edits.js";
+
+const messages = {
+  offline: "iCloud can’t be reached, so it isn’t clear whether this was saved. Check your connection, then try again.",
+  deleted: "This transaction was just deleted in the app or on another device, so your change wasn’t saved. Choose Cancel to close it.",
+  changed: "This transaction was just changed in the app or on another device, so your change wasn’t saved. Choose Cancel, then open it again to see the latest version.",
+  again: "This wasn’t saved. Try again.",
+};
+
+export class EditSession {
+  /// `transaction` is null for a new one. `getModel()` is null once signed out, `apply(step)` saves
+  /// to iCloud, and `load()` reads what's new and says whether that worked.
+  constructor({ transaction = null, getModel, apply, load }) {
+    Object.assign(this, { transaction, getModel, apply, load });
+    this.names = { main: transaction?.id ?? newRecordName(), peer: transaction?.peer?.id ?? newRecordName(), categories: {} };
+    this.made = new Map();
+    this.original = transaction ? groupOf(transaction) : new Map();
+    /// The version the next save is based on.
+    this.base = this.original;
+    /// What each try would have left behind, to recognize one that did go through.
+    this.sent = [];
+    this.isUnsure = false;
+  }
+
+  /// Saves a finished draft. Returns { problem } or, once it's saved, { step } for Undo.
+  async save(draft) {
+    if (this.isUnsure) {
+      const problem = await this.catchUp();
+      if (problem) return { problem: messages[problem] };
+    }
+    const model = this.getModel();
+    if (!model) return {};
+    const isUsable = (id, was) => { const a = model.accounts.find((a) => a.id === id); return a && (!a.isClosed || a.id === was?.account.id); };
+    if (!isUsable(draft.accountID, this.transaction) || (draft.type === "transfer" && !isUsable(draft.transferAccountID, this.transaction?.peer))) {
+      return { problem: "That account was closed or removed on another device. Choose another one." };
+    }
+    const { records, categories } = planned(this, draft, model);
+    return this.send(() => records, categories);
+  }
+
+  /// Deletes the transaction with its split parts, and the other side of a transfer if asked.
+  async remove({ bothSides = true } = {}) {
+    if (this.isUnsure) {
+      const problem = await this.catchUp();
+      if (problem && problem !== "deleted") return { problem: messages[problem] };
+    }
+    const left = () => (bothSides ? new Map() : otherSideAlone(this.base, this.names.main, this.names.peer));
+    return this.send(left, [], true);
+  }
+
+  async send(target, categories, isRemoval = false) {
+    const step = stepBetween(this.base, target());
+    step.create.unshift(...categories);
+    if (!isEmpty(step)) {
+      this.sent.push(target());
+      try {
+        await this.apply(step);
+      } catch (error) {
+        if (!this.getModel()) return {}; // Signed out meanwhile.
+        this.isUnsure = true;
+        if (!error.isConflict && !error.alreadyExists) {
+          console.error("Couldn't save the transaction", error);
+          return { problem: `This wasn’t saved. ${plainReason(error)}` };
+        }
+        const problem = await this.catchUp();
+        const isGone = isRemoval && problem === "deleted";
+        if (problem && !isGone) return { problem: messages[problem] };
+        if (!matches(this.base, target())) return { problem: messages.again };
+      }
+    }
+    const undo = stepBetween(this.original, target());
+    return isEmpty(undo) ? {} : { step: undo };
+  }
+
+  /// Reads the latest version after a save that failed. Null when it's safe to go on, because
+  /// nobody else changed anything; otherwise what happened.
+  async catchUp() {
+    if (!await this.load()) return "offline";
+    const names = new Set([this.base, ...this.sent].flatMap((records) => [...records.keys()]));
+    const now = new Map((this.getModel()?.source.records ?? []).filter((r) => names.has(r.recordName)).map((r) => [r.recordName, r]));
+    const isUntouched = now.size === this.base.size && [...now].every(([name, r]) => this.base.get(name)?.recordChangeTag === r.recordChangeTag);
+    if (isUntouched) return null;
+    const isOurs = this.sent.some((records) => matches(now, records));
+    const isDeleted = this.transaction && !now.has(this.names.main);
+    if (isOurs || isDeleted) this.base = now;
+    if (isDeleted) return "deleted";
+    return isOurs ? null : "changed";
+  }
+}

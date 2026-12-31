@@ -164,6 +164,9 @@ function household(byType, ledgerRecord, isShared) {
   }
   for (const record of byType.CD_TransactionSplit ?? []) {
     transactions.get(value(record, "transaction"))?.splits.push({
+      id: record.recordName,
+      record,
+      notes: text(record, "notes"),
       order: number(record, "order"),
       amountCents: number(record, "amountCents"),
       category: categories.get(value(record, "category")) ?? null,
@@ -207,6 +210,7 @@ function household(byType, ledgerRecord, isShared) {
 
   const sortedAccounts = [...accounts.values()].sort((a, b) => compareNames(a.name, b.name));
   return {
+    id: ledgerID,
     name: text(ledgerRecord, "name") || "Household",
     isShared,
     accounts: sortedAccounts,
