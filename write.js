@@ -62,5 +62,8 @@ export async function commit(database, zoneID, { create = [], update = [], remov
     const onlyAdds = !update.length && !remove.length;
     throw new SaveError(onlyAdds && codeOf(cause) === "CONFLICT" ? "EXISTS" : codeOf(cause), cause?.reason);
   }
-  return response.records;
+  // Deleted records are marked, whatever iCloud sends back for them.
+  const removed = new Set(remove.map((r) => r.recordName));
+  const saved = (response.records ?? []).filter((r) => !removed.has(r.recordName));
+  return [...saved, ...[...removed].map((recordName) => ({ recordName, deleted: true }))];
 }

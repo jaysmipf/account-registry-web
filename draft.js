@@ -1,0 +1,115 @@
+// What goes into a new transaction, following the app's TransactionDraft, TransactionType,
+// PayeeIndex, CategoryPicker, and TransactionWriter. The form that uses these is editor.js.
+
+import { compareNames } from "./records.js";
+import { today, dayKey, noon } from "./dates.js";
+import { field, newRecord } from "./write.js";
+
+/// Which way money moves for each type; EFT can go either way (TransactionType.requiredDirection).
+const requiredDirection = { atm: "out", check: "out", debit: "out", withdrawal: "out", credit: "in", deposit: "in" };
+const opposite = { debit: "credit", credit: "debit", deposit: "withdrawal", atm: "deposit", check: "deposit", withdrawal: "deposit" };
+
+/// The type if it fits the direction, otherwise its opposite (TransactionType.matching).
+export const matchingType = (type, direction) =>
+  (requiredDirection[type] && requiredDirection[type] !== direction ? opposite[type] : type);
+
+/// The direction after choosing a type: the type's own, or the one already chosen.
+export const directionFor = (type, direction) => requiredDirection[type] ?? direction;
+
+export const newDraft = (accountID) => ({
+  accountID, type: "debit", direction: "out", amount: "", date: dayKey(today()), payee: "",
+  categoryID: null, checkNumber: "", notes: "", isCleared: false, isVerified: true,
+});
+
+/// "1,234.5" or "$1234.50" as whole cents; null for anything that isn't an amount above zero.
+export function parseCents(text) {
+  const match = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d{0,2}))?$/.exec(text.trim());
+  if (!match) return null;
+  const cents = Number((match[1] || "0").replaceAll(",", "")) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  return cents > 0 && cents < 1e12 ? cents : null;
+}
+
+/// "2026-12-31" from a date field, as noon that day; null when it's empty or incomplete.
+export function parseDay(text) {
+  const match = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
+  return match && Number(match[1]) >= 1900 ? noon(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+}
+
+/// What still has to be filled in, by field; empty when the draft can be saved.
+export function problems(draft) {
+  const result = {};
+  if (!draft.accountID) result.account = "Choose an account.";
+  if (parseCents(draft.amount) == null) result.amount = "Enter an amount above zero, like 12.34. Use Money Out or Money In instead of a minus sign.";
+  if (!parseDay(draft.date)) result.date = "Choose a date.";
+  if (!draft.payee.trim()) result.payee = "Enter who the money went to or came from.";
+  return result;
+}
+
+export const usesCheckNumber = (draft, account) => account?.kind === "checking" || draft.type === "check";
+
+/// How each payee was last used (PayeeIndex): its category, type, and direction.
+export function payeeIndex(model) {
+  const entries = new Map();
+  const oldestFirst = [...model.transactions].sort((a, b) => a.date - b.date || a.createdAt - b.createdAt);
+  for (const t of oldestFirst) {
+    if (!t.payee || t.payee.startsWith("To::") || t.payee.startsWith("From::")) continue;
+    const key = t.payee.toLowerCase();
+    entries.set(key, { name: t.payee, last: t, useCount: (entries.get(key)?.useCount ?? 0) + 1 });
+  }
+  return [...entries.values()];
+}
+
+export function payeeSuggestions(index, text, limit = 5) {
+  const query = text.trim().toLowerCase();
+  if (!query) return [];
+  const starts = (entry) => entry.name.toLowerCase().startsWith(query);
+  return index
+    .filter((entry) => entry.name.toLowerCase().includes(query) && entry.name.toLowerCase() !== query)
+    .sort((a, b) => starts(b) - starts(a) || b.useCount - a.useCount)
+    .slice(0, limit);
+}
+
+/// Fills in the category, type, and direction from a payee's last use. The account is left alone.
+/// The amount's sign decides when an old type and direction disagree.
+export function applyPayee(draft, { name, last }) {
+  draft.payee = name;
+  if (last.category) draft.categoryID = last.category.id;
+  if (last.type === "transfer") return;
+  draft.direction = last.amountCents === 0 ? directionFor(last.type, "out") : last.amountCents < 0 ? "out" : "in";
+  draft.type = matchingType(last.type, draft.direction);
+}
+
+export const visibleCategories = (model, selectedID) => model.categories
+  .filter((c) => !c.isHidden || c.id === selectedID)
+  .sort((a, b) => compareNames(a.fullName, b.fullName));
+
+/// Categories containing every typed word ("food din" finds Food::Dining Out), those starting
+/// with the text first, then A to Z.
+export function categorySuggestions(categories, text, limit = 8) {
+  const query = text.trim().toLowerCase();
+  const words = query.split(/[\s:]+/).filter(Boolean);
+  if (!words.length) return [];
+  const starts = (c) => c.fullName.toLowerCase().startsWith(query) || c.name.toLowerCase().startsWith(query);
+  return categories
+    .filter((c) => words.every((word) => c.fullName.toLowerCase().includes(word)))
+    .sort((a, b) => starts(b) - starts(a) || compareNames(a.fullName, b.fullName))
+    .slice(0, limit);
+}
+
+/// The record for a finished draft, with the same fields the app fills in (TransactionWriter).
+export function transactionRecord(draft, account, recordName) {
+  const cents = parseCents(draft.amount);
+  return newRecord("LedgerTransaction", recordName, {
+    account: field.string(draft.accountID),
+    category: draft.categoryID ? field.string(draft.categoryID) : null,
+    date: field.date(parseDay(draft.date)),
+    createdAt: field.date(new Date()),
+    typeRaw: field.string(draft.type),
+    amountCents: field.int(draft.direction === "out" ? -cents : cents),
+    payee: field.string(draft.payee.trim()),
+    notes: field.string(draft.notes),
+    checkNumber: field.string(usesCheckNumber(draft, account) ? draft.checkNumber.trim() : ""),
+    isCleared: field.bool(draft.isCleared),
+    needsReview: field.bool(!draft.isVerified && !draft.isCleared),
+  });
+}

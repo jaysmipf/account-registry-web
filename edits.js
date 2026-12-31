@@ -1,5 +1,6 @@
 // Changes made on the website, following the app's TransactionWriter. Each function returns what
-// to save, [{ record, fields }], or nothing when there's nothing to change. Saving is app.js's job.
+// to save, [{ record, fields, before }], or nothing when there's nothing to change. Saving is
+// app.js's job. A saved step is { update: changes, create: records, remove: records }.
 
 import { field } from "./write.js";
 
@@ -38,17 +39,26 @@ class Changes {
   }
 }
 
-/// What puts saved changes back, given the records as they are now; null when one of them is
-/// gone or has been changed again since, so Undo never replaces someone else's later change.
-export function undoing(changes, recordNamed) {
-  const result = [];
-  for (const { record, fields, before } of changes) {
+/// The step that puts a saved step back, given the records as they are now: changed fields get
+/// their old values, and added records are deleted. Null when one of them is gone or has been
+/// changed again since, so Undo never replaces someone else's later change.
+export function undoing({ update = [], create = [] }, recordNamed) {
+  const result = { update: [], remove: [] };
+  for (const { record, fields, before } of update) {
     const now = recordNamed(record.recordName);
     if (!now) return null;
     for (const [key, set] of Object.entries(fields)) {
       if (Number(now.fields[`CD_${key}`]?.value ?? 0) !== set.value) return null;
     }
-    result.push({ record: now, fields: before, before: fields });
+    result.update.push({ record: now, fields: before, before: fields });
+  }
+  for (const record of create) {
+    const now = recordNamed(record.recordName);
+    if (!now) return null;
+    for (const [key, set] of Object.entries(record.fields)) {
+      if ((now.fields[key]?.value ?? "") !== set.value) return null;
+    }
+    result.remove.push(now);
   }
   return result;
 }

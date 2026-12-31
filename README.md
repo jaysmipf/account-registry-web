@@ -3,8 +3,8 @@
 A browser version of Account Registry. Sign in with the Apple Account the app's iCloud Sync uses,
 and the site reads the household straight from iCloud (CloudKit JS): the owner's private database
 (including the separate zone a household moves to once it's shared), or the shared database for a
-household shared with you. Transactions can be marked cleared and verified; everything else is
-view only. Nothing but display choices is saved in the browser.
+household shared with you. Transactions can be added, and marked cleared and verified; everything
+else is view only. Nothing but display choices is saved in the browser.
 
 Hosted on GitHub Pages at https://money.fastnotes.info. Plain HTML, CSS, and JavaScript with no
 build step: edit the files and push.
@@ -52,10 +52,20 @@ that changes data (that's the read/write step below).
    added, changed, and deleted on the web when they're in Core Data's format.
    - **Done: mark cleared and verified** from a register, with Undo until the page closes. Clearing
      also verifies, on both sides of a transfer, like the app.
-   - Next: add a transaction, then edit and delete, then transfers and splits.
+   - **Done: add a transaction,** with the app's vendor suggestions, category filtering, and
+     matching type and direction. Trying again after a dropped connection can't add it twice.
+   - Next: edit and delete, then transfers, card payments, and splits.
 
    Every save is all or nothing and carries each record's change tag, so iCloud refuses it if
    another device changed the record first. Web changes don't appear in the app's Recent Changes.
+
+10. **Later: Settings,** after transaction editing is finished. The app keeps most settings on each
+    device, not in iCloud, so the website's would be its own, saved in the browser.
+    - To bring over: Style (appearance, accent, gradients, card tint, compact rows), Amounts
+      (negatives, cents, Hide Balances), Display (closed accounts, start screen), which sidebar
+      items show, exports, and a Recent Changes list for the website's own changes.
+    - Saved in iCloud, so shared with the app: managing accounts, categories, and budgets.
+    - Staying in the app: iCloud Sync and sharing, notifications, Face ID, backups, and import.
 
 ## One-time setup
 
@@ -79,6 +89,8 @@ that changes data (that's the read/write step below).
 - `cloud.js`: reading the records from iCloud (nothing cached in the browser).
 - `write.js`: saving records in the app's format. `edits.js`: what each change does, following the
   app's `TransactionWriter`. **When its rules change in the app, change them here too.**
+- `editor.js`: the New Transaction form. `draft.js`: its rules, from the app's `TransactionDraft`,
+  `TransactionType`, `PayeeIndex`, and `CategoryPicker`.
 - `write-test.html`, `write-test.js`: a temporary page that tests saving to Development.
 - `records.js`: turning the app's `CD_` records into accounts, categories, transactions,
   recurring items, and events; picks the household like the app (shared first).

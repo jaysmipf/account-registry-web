@@ -63,10 +63,13 @@ export class CloudLoader {
       ({ key, shared, database, zoneID, records: [...records.values()] }));
   }
 
-  /// Puts records just saved to a zone in place of the ones read before.
+  /// Puts records just saved to a zone in place of the ones read before, and drops deleted ones.
   applySaved(key, saved) {
     const records = this.zones.get(key)?.records;
-    if (records) for (const record of saved) records.set(record.recordName, mergeSaved(records.get(record.recordName), record));
+    for (const record of records ? saved : []) {
+      if (record.deleted) records.delete(record.recordName);
+      else records.set(record.recordName, mergeSaved(records.get(record.recordName), record));
+    }
   }
 
   /// Reads a zone's changes since its last sync token (all of it the first time). False when the

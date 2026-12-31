@@ -1,14 +1,16 @@
 // Account Registry on the web: the household's iCloud data. Sign in with the Apple Account the app
 // uses, and see the Dashboard and registers worked out the app's way. Transactions can be marked
-// cleared and verified; nothing is saved in the browser but display choices.
+// added, and marked cleared and verified; nothing is saved in the browser but display choices.
 
 import { config } from "./config.js";
 import { CloudLoader, mergeSaved } from "./cloud.js";
-import { commit, changedRecord } from "./write.js";
+import { commit, changedRecord, newRecordName } from "./write.js";
+import { openEditor } from "./editor.js";
+import { transactionRecord } from "./draft.js";
 import { setCleared, setVerified, undoing } from "./edits.js";
 import { buildHousehold, groups } from "./records.js";
 import { analyze, isZeroBalanceCard } from "./calc.js";
-import { el, amount, icon, colors, kindIcons } from "./ui.js";
+import { el, amount, icon, kindIcons } from "./ui.js";
 import { dashboardPage } from "./dashboard.js";
 import { registerPage } from "./register.js";
 import { recurringPage } from "./recurring.js";
@@ -138,6 +140,7 @@ async function signedIn(user) {
     state.views = {};
     loader = null;
     clearEdits();
+    $("editor")?.close();
     $("page").replaceChildren();
     $("account-list").replaceChildren();
     showAccount("");
@@ -296,8 +299,8 @@ function edit({ id, payee }, label, makeChanges) {
     try {
       const transaction = state.model?.transactions.find((t) => t.id === id);
       const changes = transaction ? makeChanges(transaction) : [];
-      if (changes.length && await save(changes, `“${payee || "Transfer"}”`)) {
-        undoStack.push({ label, payee, changes });
+      if (changes.length && await save({ update: changes }, `“${payee || "Transfer"}”`)) {
+        undoStack.push({ label, payee, step: { update: changes } });
         setStatus(`${label}: saved`);
       }
     } finally {
@@ -315,11 +318,11 @@ $("undo").addEventListener("click", () => {
       const last = undoStack.at(-1);
       if (!last || !state.model) return;
       const records = new Map(state.model.source.records.map((r) => [r.recordName, r]));
-      const changes = undoing(last.changes, (name) => records.get(name));
-      if (!changes) {
+      const step = undoing(last.step, (name) => records.get(name));
+      if (!step) {
         undoStack.pop();
         showError(`“${last.payee || "Transfer"}” was changed again since, so it wasn't undone`);
-      } else if (await save(changes, `“${last.payee || "Transfer"}”`)) {
+      } else if (await save(step, `“${last.payee || "Transfer"}”`)) {
         undoStack.pop();
         setStatus(`Undid ${last.label}`);
       }
@@ -331,25 +334,77 @@ $("undo").addEventListener("click", () => {
   });
 });
 
-/// Saves changes together to the household's place in iCloud and shows the result. False, with
-/// a message, when they weren't saved.
-async function save(changes, name) {
-  hideError();
-  const { source } = state.model;
-  if (isSample) {
-    const byName = new Map(changes.map((c) => [c.record.recordName, c]));
-    source.records = source.records.map((r) => (byName.has(r.recordName) ? mergeSaved(r, changedRecord(r, byName.get(r.recordName).fields)) : r));
-    useSources(sample, { keepViews: true });
-    return true;
+/// Adds a transaction from the New Transaction form. It keeps its record name when trying again
+/// after a failure, so a save that went through without word back isn't added twice.
+function openNewTransaction() {
+  const recordName = newRecordName();
+  openEditor({
+    model: state.model,
+    account: currentRoute().account,
+    onSave: (draft) => new Promise((resolve) => inTurn(async () => {
+      try {
+        const account = state.model?.accounts.find((a) => a.id === draft.accountID && !a.isClosed);
+        if (!account) return resolve("That account was closed or removed on another device. Choose another one.");
+        const record = transactionRecord(draft, account, recordName);
+        hideError();
+        setStatus("Saving…");
+        await add(record);
+        if (!state.model) return resolve(null); // Signed out meanwhile.
+        undoStack.push({ label: "Add Transaction", payee: draft.payee.trim(), step: { create: [record] } });
+        showUndo();
+        setStatus("Transaction added");
+        resolve(null);
+      } catch (error) {
+        console.error("Couldn't add the transaction", error);
+        setStatus("");
+        resolve(`This wasn't saved (${error.message || error.code || "no answer from iCloud"}). Check your connection and choose Save again; it won't be added twice.`);
+      }
+    })),
+  });
+}
+$("new-transaction").addEventListener("click", openNewTransaction);
+
+async function add(record) {
+  try {
+    await apply({ create: [record] });
+  } catch (error) {
+    if (!error.alreadyExists) throw error;
+    // An earlier try did go through. Bring it up to date with the form, which may have changed.
+    await load();
+    const existing = state.model?.source.records.find((r) => r.recordName === record.recordName);
+    if (!existing) throw error;
+    const { CD_id, CD_createdAt, CD_entityName, ...fields } = record.fields;
+    record.fields = { ...existing.fields, ...fields };
+    await apply({ update: [{ record: existing, fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k.slice(3), v])) }] });
   }
+}
+
+/// Saves a step together to the household's place in iCloud and shows the result.
+async function apply({ update = [], create = [], remove = [] }) {
+  const { source } = state.model;
+  const step = { update: update.map((c) => changedRecord(c.record, c.fields)), create, remove };
+  if (isSample) {
+    const changed = new Map(step.update.map((r) => [r.recordName, r]));
+    const removed = new Set(remove.map((r) => r.recordName));
+    source.records = [...source.records.filter((r) => !removed.has(r.recordName))
+      .map((r) => (changed.has(r.recordName) ? mergeSaved(r, changed.get(r.recordName)) : r)), ...create];
+    return useSources(sample, { keepViews: true });
+  }
+  const current = loader;
+  const saved = await commit(source.database, source.zoneID, step);
+  if (loader !== current) return; // Signed out meanwhile.
+  loader.applySaved(source.key, saved);
+  useSources(loader.sources(), { keepViews: true });
+}
+
+/// Saves a step, with a message on the page when it couldn't be. True when it was saved.
+async function save(step, name) {
+  hideError();
   setStatus("Saving…");
   const current = loader;
   try {
-    const saved = await commit(source.database, source.zoneID, { update: changes.map((c) => changedRecord(c.record, c.fields)) });
-    if (loader !== current) return false; // Signed out meanwhile.
-    loader.applySaved(source.key, saved);
-    useSources(loader.sources(), { keepViews: true });
-    return true;
+    await apply(step);
+    return loader === current;
   } catch (error) {
     if (loader !== current) return false;
     setStatus("");
@@ -429,6 +484,7 @@ function render() {
 
 function renderPage(options = {}) {
   const page = $("page");
+  $("new-transaction").hidden = !state.model?.registerAccounts.length;
   if (!state.model) {
     $("page-title").textContent = "Account Registry";
     page.replaceChildren(el("section", { className: "card empty" },
@@ -478,25 +534,27 @@ function renderPage(options = {}) {
   if (options.keepScroll) window.scrollTo(0, scroll);
   if (options.keepFocus) {
     const field = document.getElementById(options.keepFocus);
-    field?.focus({ preventScroll: true });
-    field?.setSelectionRange?.(field.value.length, field.value.length);
+    if (field && field !== document.activeElement) {
+      field.focus({ preventScroll: true });
+      field.setSelectionRange?.(field.value.length, field.value.length);
+    }
   }
 }
 
 /// The sidebar's Plan and Reports sections, in the app's order (SidebarEntry.plan, .reports).
 const sidebarSections = [
   { title: "Plan", entries: [
-    ["recurring", "Recurring", "repeat", "recurring"],
-    ["forecast", "Balance Forecast", "trend", "forecast"],
-    ["goals", "Savings Goals", "target", "goals"],
-    ["events", "Upcoming Events", "gift", "events"],
+    ["recurring", "Recurring", "repeat"],
+    ["forecast", "Balance Forecast", "trend"],
+    ["goals", "Savings Goals", "target"],
+    ["events", "Upcoming Events", "gift"],
   ] },
   { title: "Reports", entries: [
-    ["budget", "Budget", "pie", "budget"],
-    ["insights", "Insights", "chart", "insights"],
-    ["trends", "Trends", "barAxis", "trends"],
-    ["liabilities", "Liabilities", "credit", "liabilities"],
-    ["business", "Business Expense", "briefcase", "business"],
+    ["budget", "Budget", "pie"],
+    ["insights", "Insights", "chart"],
+    ["trends", "Trends", "barAxis"],
+    ["liabilities", "Liabilities", "credit"],
+    ["business", "Business Expense", "briefcase"],
   ] },
 ];
 
@@ -507,9 +565,9 @@ function renderSidebar() {
   const list = $("account-list");
   list.replaceChildren();
   if (!model) return;
-  const navButton = (route, label, iconName, color, trailing) => el("li", {}, el("button", {
+  const navButton = (route, label, iconName, trailing) => el("li", {}, el("button", {
     type: "button", "data-route": route, onClick: () => go(routes[route] ?? `#/account/${encodeURIComponent(route.slice(8))}`),
-  }, el("span", { className: "nav-icon", style: `color: ${color}` }, icon(iconName)), el("span", { className: "nav-label" }, label), trailing));
+  }, el("span", { className: "nav-icon" }, icon(iconName)), el("span", { className: "nav-label" }, label), trailing));
   // Sections start open; closing one is remembered, like the app.
   const collapsed = new Set(prefs.sidebarCollapsed ?? []);
   const section = (title, trailing) => {
@@ -524,17 +582,17 @@ function renderSidebar() {
         renderSidebar();
         renderPage({ keepScroll: true });
       },
-    }, el("span", {}, title), icon("chevron", `icon chevron ${open ? "open" : "closed"}`), el("span", { className: "spacer" }), trailing)));
+    }, el("span", { className: "toggle-title" }, title), trailing, icon("chevron", `icon chevron ${open ? "" : "closed"}`))));
     return open;
   };
 
-  list.append(navButton("dashboard", "Dashboard", "dashboard", colors.accent));
-  list.append(navButton("all", "All Transactions", "list", colors.allTransactions));
+  list.append(navButton("dashboard", "Dashboard", "dashboard"));
+  list.append(navButton("all", "All Transactions", "list"));
   for (const { title, entries } of sidebarSections) {
     const available = entries.filter(([key]) => routes[key]);
     if (!available.length) continue;
     if (!section(title)) continue;
-    for (const [key, label, iconName, color] of available) list.append(navButton(key, label, iconName, colors[color]));
+    for (const [key, label, iconName] of available) list.append(navButton(key, label, iconName));
   }
   const route = currentRoute();
   for (const group of groups) {
@@ -545,7 +603,7 @@ function renderSidebar() {
     const total = accounts.reduce((sum, a) => sum + model.balance(a).cleared, 0);
     if (!section(group.title, amount(total, "nav-amount section-total"))) continue;
     for (const account of accounts) {
-      list.append(navButton(`account:${account.id}`, account.title, kindIcons[account.kind], colors[group.key],
+      list.append(navButton(`account:${account.id}`, account.title, kindIcons[account.kind],
         amount(model.balance(account).cleared, "nav-amount")));
     }
   }
