@@ -267,7 +267,10 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .register-table .balance { color: var(--muted); }
 .register-table tr.future td { font-style: normal; }
 .payee-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-/* The New Transaction form */
+.payee-button { background: none; color: inherit; font: inherit; text-align: left; padding: 0; border-radius: 4px; }
+.register-table tbody tr { cursor: pointer; }
+.register-table tbody tr:hover td { background: var(--fill); }
+/* The New Transaction and Edit Transaction form */
 .editor {
   width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; overflow-y: auto;
   border: 0.5px solid var(--border); border-radius: var(--corner-card); background: var(--page); color: var(--text);
@@ -306,6 +309,7 @@ button.item-row { background: none; color: var(--text); padding: 0; text-align: 
 .suggestions li:hover, .suggestions li[aria-selected="true"] { background: var(--selected); }
 .suggestions li.none { color: var(--muted); cursor: default; background: none; }
 .form-buttons { display: flex; justify-content: flex-end; gap: 10px; }
+.form-buttons .destructive { color: var(--negative); margin-right: auto; }
 
 /* Marking a row cleared or verified: icons that work as buttons, with room to tap */
 .row-button { background: none; color: inherit; padding: 6px; margin: -6px; border-radius: var(--corner-small); display: inline-grid; }

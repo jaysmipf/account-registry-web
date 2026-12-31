@@ -1,13 +1,14 @@
 // Account Registry on the web: the household's iCloud data. Sign in with the Apple Account the app
-// uses, and see the Dashboard and registers worked out the app's way. Transactions can be marked
-// added, and marked cleared and verified; nothing is saved in the browser but display choices.
+// uses, and see the Dashboard and registers worked out the app's way. Transactions can be added,
+// edited, deleted, and marked cleared and verified; nothing is saved in the browser but display
+// choices.
 
 import { config } from "./config.js";
 import { CloudLoader, mergeSaved } from "./cloud.js";
-import { commit, changedRecord, newRecordName } from "./write.js";
-import { openEditor } from "./editor.js";
+import { commit, changedRecord, replacedRecord, newRecordName } from "./write.js";
+import { openEditor, openNotice } from "./editor.js";
 import { transactionRecord } from "./draft.js";
-import { setCleared, setVerified, undoing } from "./edits.js";
+import { setCleared, setVerified, draftChanges, holds, undoing, renameInStep } from "./edits.js";
 import { buildHousehold, groups } from "./records.js";
 import { analyze, isZeroBalanceCard } from "./calc.js";
 import { el, amount, icon, kindIcons } from "./ui.js";
@@ -183,6 +184,7 @@ let loader = null;
 /// can show "of about 21,000". No financial details are saved.
 const itemCountKey = "accountRegistryItemCount";
 
+/// Reads what's new, or everything the first time. True when it worked.
 async function load() {
   if (!loader) loader = new CloudLoader(container);
   const isFirstLoad = !state.model;
@@ -201,11 +203,13 @@ async function load() {
     }
     useSources(sources, { keepViews: !isFirstLoad });
     setStatus(`Updated ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
+    return true;
   } catch (error) {
     setStatus("");
     // A refresh that fails leaves what's already showing in place.
     if (isFirstLoad) $("page").replaceChildren();
     showError(isFirstLoad ? "Couldn't load your data from iCloud" : "Couldn't update from iCloud", error);
+    return false;
   } finally {
     $("refresh").disabled = false;
   }
@@ -285,6 +289,7 @@ function showUndo() {
 }
 
 const editing = {
+  open: openTransaction,
   isSaving: (id) => saving.has(id),
   setCleared: (t, cleared) => edit(t, cleared ? "Mark Cleared" : "Mark Not Cleared", (now) => setCleared(now, cleared)),
   setVerified: (t, verified) => edit(t, verified ? "Mark Verified" : "Mark Needs Review", (now) => setVerified(now, verified)),
@@ -324,6 +329,10 @@ $("undo").addEventListener("click", () => {
         showError(`“${last.payee || "Transfer"}” was changed again since, so it wasn't undone`);
       } else if (await save(step, `“${last.payee || "Transfer"}”`)) {
         undoStack.pop();
+        // A transaction that was added back has a new record name; earlier changes to it follow.
+        last.step.remove?.forEach((record, i) => {
+          for (const { step } of undoStack) renameInStep(step, record.recordName, last.step.restoredNames[i]);
+        });
         setStatus(`Undid ${last.label}`);
       }
     } finally {
@@ -364,6 +373,114 @@ function openNewTransaction() {
 }
 $("new-transaction").addEventListener("click", openNewTransaction);
 
+/// Opens a transaction to edit or delete it.
+function openTransaction(transaction) {
+  const { id, payee } = transaction;
+  const onClose = () => (document.getElementById(`open-${id}`) ?? $("new-transaction")).focus({ preventScroll: true });
+  if (transaction.peer || transaction.type === "transfer") {
+    return openNotice({ title: "Edit This Transfer in the App", text: "Transfers and card payments have two sides that change together. For now, edit or delete them in the app. You can still mark them cleared or verified here.", onClose });
+  }
+  if (transaction.splits.length) {
+    return openNotice({ title: "Edit This Split in the App", text: "This transaction is split between categories. For now, edit or delete it in the app. You can still mark it cleared or verified here.", onClose });
+  }
+
+  /// The version this form's changes are based on. iCloud refuses them if it's no longer the latest.
+  let base = transaction.record;
+  /// What was sent so far, in case a save went through without word back.
+  const sent = [];
+  let isUnsure = false;
+
+  /// Reads the latest version after a save that failed. Null when it's safe to go on, because
+  /// nobody else changed it; otherwise what happened to it.
+  const catchUp = async () => {
+    if (!await load()) return "offline";
+    const now = state.model?.source.records.find((r) => r.recordName === id);
+    if (!now) return "deleted";
+    if (now.recordChangeTag !== base.recordChangeTag && !sent.some((fields) => holds(now, fields))) return "changed";
+    base = now;
+    return null;
+  };
+  const messages = {
+    offline: "iCloud can’t be reached, so it isn’t clear whether this was saved. Check your connection and try again.",
+    deleted: "This transaction was deleted on another device, so your change wasn’t saved. Choose Cancel to close it.",
+    changed: "This transaction was changed on another device while it was open here, so your change wasn’t saved. Choose Cancel, then open it again to see the latest version.",
+    again: "This wasn’t saved. Try again.",
+  };
+
+  /// Sends a step based on the latest version. Null when it's done, otherwise what went wrong.
+  const send = async (step, isDone) => {
+    try {
+      await apply(step);
+      return null;
+    } catch (error) {
+      if (!state.model) return null; // Signed out meanwhile.
+      isUnsure = true;
+      if (!error.isConflict) {
+        console.error("Couldn't save the transaction", error);
+        return `This wasn’t saved (${error.message || error.code || "no answer from iCloud"}). Check your connection and try again.`;
+      }
+      const problem = await catchUp();
+      return isDone(problem) ? null : messages[problem ?? "again"];
+    }
+  };
+
+  const save = async (draft) => {
+    const account = state.model.accounts.find((a) => a.id === draft.accountID);
+    if (!account || (account.isClosed && account.id !== transaction.account.id)) {
+      return "That account was closed or removed on another device. Choose another one.";
+    }
+    if (isUnsure) {
+      const problem = await catchUp();
+      if (problem) return messages[problem];
+    }
+    const [change] = draftChanges(transaction, draft, account);
+    // Fields an earlier try may have saved go back to how they were, unless they're still changed.
+    const target = {};
+    for (const key of sent.flatMap(Object.keys)) target[key] = transaction.record.fields[`CD_${key}`] ?? null;
+    Object.assign(target, change?.fields);
+    const fields = Object.fromEntries(Object.entries(target).filter(([key, value]) => !holds(base, { [key]: value })));
+    if (Object.keys(fields).length) {
+      sent.push(fields);
+      const problem = await send({ update: [{ record: base, fields }] }, (found) => !found && holds(base, target));
+      if (problem) return problem;
+    }
+    if (change && state.model) undoStack.push({ label: "Edit Transaction", payee: draft.payee.trim(), step: { update: [change] } });
+    setStatus(change ? "Transaction saved" : "No changes");
+    return null;
+  };
+
+  const remove = async () => {
+    const problem = isUnsure ? await catchUp() : null;
+    if (problem && problem !== "deleted") return messages[problem];
+    if (!problem) {
+      const failure = await send({ remove: [base] }, (found) => found === "deleted");
+      if (failure) return failure;
+    }
+    if (state.model) undoStack.push({ label: "Delete Transaction", payee, step: { remove: [base], restoredNames: [newRecordName()] } });
+    setStatus("Transaction deleted");
+    return null;
+  };
+
+  /// Waits its turn, then does the work; the form shows the message it returns, if any.
+  const whenReady = (work) => new Promise((resolve) => inTurn(async () => {
+    if (!state.model) return resolve(null); // Signed out meanwhile.
+    hideError();
+    setStatus("Saving…");
+    let problem;
+    try {
+      problem = await work();
+    } catch (error) {
+      console.error("Couldn't save the transaction", error);
+      problem = `Something went wrong (${error.message}). Choose Cancel, then Refresh to see its current state.`;
+    }
+    if (problem) setStatus("");
+    showUndo();
+    resolve(problem);
+  }));
+
+  openEditor({ model: state.model, transaction, onSave: (draft) => whenReady(() => save(draft)), onDelete: () => whenReady(remove), onClose });
+}
+
 async function add(record) {
   try {
     await apply({ create: [record] });
@@ -382,9 +499,14 @@ async function add(record) {
 /// Saves a step together to the household's place in iCloud and shows the result.
 async function apply({ update = [], create = [], remove = [] }) {
   const { source } = state.model;
-  const step = { update: update.map((c) => changedRecord(c.record, c.fields)), create, remove };
+  const empties = ({ fields }) => Object.values(fields).includes(null);
+  const step = {
+    update: update.filter((c) => !empties(c)).map((c) => changedRecord(c.record, c.fields)),
+    replace: update.filter(empties).map((c) => replacedRecord(c.record, c.fields)),
+    create, remove,
+  };
   if (isSample) {
-    const changed = new Map(step.update.map((r) => [r.recordName, r]));
+    const changed = new Map([...step.update, ...step.replace.map((r) => ({ ...r, isWhole: true }))].map((r) => [r.recordName, r]));
     const removed = new Set(remove.map((r) => r.recordName));
     source.records = [...source.records.filter((r) => !removed.has(r.recordName))
       .map((r) => (changed.has(r.recordName) ? mergeSaved(r, changed.get(r.recordName)) : r)), ...create];
@@ -407,6 +529,8 @@ async function save(step, name) {
     return loader === current;
   } catch (error) {
     if (loader !== current) return false;
+    // An earlier try to add it did go through.
+    if (error.alreadyExists) return load();
     setStatus("");
     if (error.isConflict) {
       await load();

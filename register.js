@@ -81,7 +81,10 @@ function rowElement(row, showAccount, editing) {
   ].filter(Boolean).join(" · ");
   // On narrow screens the date, account, and category move under the name.
   const narrow = [shortDate(row.date), showAccount ? row.accountName : null, row.category || null].filter(Boolean).join(" · ");
-  return el("tr", { className: row.isPending ? "future" : "" },
+  // Clicking anywhere on the row opens it, except its buttons or while selecting text to copy.
+  const open = () => { if (!isSaving) editing.open(row.transaction); };
+  const onClick = (event) => { if (!event.target.closest("button") && !String(getSelection())) open(); };
+  return el("tr", { className: row.isPending ? "future" : "", onClick },
     el("td", { className: `status ${status[1]}` }, el("button", {
       type: "button", id: `cleared-${row.id}`, className: "row-button", "aria-pressed": String(row.isCleared), disabled: isSaving,
       title: `${status[2]}. Click to mark ${row.isCleared ? "not cleared" : "cleared"}.`, "aria-label": `Cleared: ${name}, ${money(row.amountCents)}`,
@@ -89,7 +92,8 @@ function rowElement(row, showAccount, editing) {
     }, icon(status[0]))),
     el("td", { className: "date" }, shortDate(row.date)),
     el("td", { className: "payee" },
-      el("div", { className: "payee-name" }, row.isLinked ? el("span", { title: "Transfer" }, icon("transfer", "icon inline")) : null, name),
+      el("div", { className: "payee-name" }, row.isLinked ? el("span", { title: "Transfer" }, icon("transfer", "icon inline")) : null,
+        el("button", { type: "button", id: `open-${row.id}`, className: "payee-button", title: "Edit", "aria-haspopup": "dialog", onClick: open }, name || "No name")),
       details ? el("div", { className: "caption" }, details) : null,
       el("div", { className: "caption narrow-only" }, narrow)),
     el("td", { className: "category" }, row.category),

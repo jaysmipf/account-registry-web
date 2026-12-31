@@ -54,7 +54,11 @@ that changes data (that's the read/write step below).
      also verifies, on both sides of a transfer, like the app.
    - **Done: add a transaction,** with the app's vendor suggestions, category filtering, and
      matching type and direction. Trying again after a dropped connection can't add it twice.
-   - Next: edit and delete, then transfers, card payments, and splits.
+   - **Done: edit and delete ordinary transactions,** by clicking a row. Only the changed fields are
+     saved, except that emptying a field (category to None) replaces the whole record, the way Apple
+     documents. Undo adds a deleted transaction back under a new record name.
+   - Next: transfers, card payments, and splits (they open a note to use the app for now). Then
+     remove `write-test.*`.
 
    Every save is all or nothing and carries each record's change tag, so iCloud refuses it if
    another device changed the record first. Web changes don't appear in the app's Recent Changes.
@@ -89,7 +93,7 @@ that changes data (that's the read/write step below).
 - `cloud.js`: reading the records from iCloud (nothing cached in the browser).
 - `write.js`: saving records in the app's format. `edits.js`: what each change does, following the
   app's `TransactionWriter`. **When its rules change in the app, change them here too.**
-- `editor.js`: the New Transaction form. `draft.js`: its rules, from the app's `TransactionDraft`,
+- `editor.js`: the New Transaction and Edit Transaction form. `draft.js`: its rules, from the app's `TransactionDraft`,
   `TransactionType`, `PayeeIndex`, and `CategoryPicker`.
 - `write-test.html`, `write-test.js`: a temporary page that tests saving to Development.
 - `records.js`: turning the app's `CD_` records into accounts, categories, transactions,

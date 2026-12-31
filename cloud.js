@@ -91,8 +91,10 @@ export class CloudLoader {
   }
 }
 
-/// A saved record over the one it changed, keeping any field iCloud didn't send back.
-export const mergeSaved = (old, saved) => ({ ...old, ...saved, fields: { ...old?.fields, ...saved.fields } });
+/// A saved record over the one it changed, keeping any field iCloud didn't send back, unless the
+/// whole record was replaced.
+export const mergeSaved = (old, { isWhole, ...saved }) =>
+  ({ ...old, ...saved, fields: isWhole ? saved.fields : { ...old?.fields, ...saved.fields } });
 
 async function readChanges(database, zoneID, previous, progress, done) {
   const records = new Map(previous?.records ?? []);

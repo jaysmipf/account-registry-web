@@ -29,6 +29,17 @@ export function changedRecord(record, fields) {
   return { recordType: record.recordType, recordName: record.recordName, recordChangeTag: record.recordChangeTag, fields: wrapped };
 }
 
+/// A change that empties some fields (given as null). iCloud's update can only set fields, so this
+/// sends the whole record without them, for iCloud to put in place of the old one. It carries the
+/// change tag too, so it's refused if another device got there first.
+export function replacedRecord(record, fields) {
+  const wrapped = { ...record.fields };
+  for (const [key, value] of Object.entries(fields)) {
+    if (value == null) delete wrapped[`CD_${key}`]; else wrapped[`CD_${key}`] = value;
+  }
+  return { recordType: record.recordType, recordName: record.recordName, recordChangeTag: record.recordChangeTag, fields: wrapped };
+}
+
 export class SaveError extends Error {
   constructor(code, reason) {
     super(reason || code);
@@ -41,11 +52,13 @@ export class SaveError extends Error {
 
 const codeOf = (error) => error?.serverErrorCode || error?.ckErrorCode || "UNKNOWN";
 
-/// Saves everything together or not at all. Returns the saved records with their new change tags.
-export async function commit(database, zoneID, { create = [], update = [], remove = [] }) {
+/// Saves everything together or not at all. Returns the saved records with their new change tags;
+/// `isWhole` marks the replaced ones, whose missing fields are empty rather than unchanged.
+export async function commit(database, zoneID, { create = [], update = [], replace = [], remove = [] }) {
   const batch = database.newRecordsBatch({ atomic: true, zoneID });
   if (create.length) batch.create(create);
   if (update.length) batch.update(update);
+  if (replace.length) batch.replace(replace);
   if (remove.length) {
     batch.delete(remove.map(({ recordName, recordType, recordChangeTag }) => ({ recordName, recordType, recordChangeTag })));
   }
@@ -59,11 +72,13 @@ export async function commit(database, zoneID, { create = [], update = [], remov
     // In a batch that failed together, the other records only say so; report the actual cause.
     const cause = response.errors.find((e) => codeOf(e) !== "ATOMIC_ERROR" && codeOf(e) !== "ATOMIC_FAILURE") ?? response.errors[0];
     // iCloud calls adding a record that's already there a conflict.
-    const onlyAdds = !update.length && !remove.length;
+    const onlyAdds = !update.length && !replace.length && !remove.length;
     throw new SaveError(onlyAdds && codeOf(cause) === "CONFLICT" ? "EXISTS" : codeOf(cause), cause?.reason);
   }
   // Deleted records are marked, whatever iCloud sends back for them.
   const removed = new Set(remove.map((r) => r.recordName));
-  const saved = (response.records ?? []).filter((r) => !removed.has(r.recordName));
+  const replaced = new Map(replace.map((r) => [r.recordName, r]));
+  const saved = (response.records ?? []).filter((r) => !removed.has(r.recordName)).map((r) =>
+    (replaced.has(r.recordName) ? { ...r, fields: { ...replaced.get(r.recordName).fields, ...r.fields }, isWhole: true } : r));
   return [...saved, ...[...removed].map((recordName) => ({ recordName, deleted: true }))];
 }

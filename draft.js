@@ -1,9 +1,10 @@
-// What goes into a new transaction, following the app's TransactionDraft, TransactionType,
+// What goes into a transaction's form, following the app's TransactionDraft, TransactionType,
 // PayeeIndex, CategoryPicker, and TransactionWriter. The form that uses these is editor.js.
 
 import { compareNames } from "./records.js";
 import { today, dayKey, noon } from "./dates.js";
 import { field, newRecord } from "./write.js";
+import { money } from "./ui.js";
 
 /// Which way money moves for each type; EFT can go either way (TransactionType.requiredDirection).
 const requiredDirection = { atm: "out", check: "out", debit: "out", withdrawal: "out", credit: "in", deposit: "in" };
@@ -21,6 +22,15 @@ export const newDraft = (accountID) => ({
   categoryID: null, checkNumber: "", notes: "", isCleared: false, isVerified: true,
 });
 
+/// A transaction as the form shows it (TransactionDraft(editing:)). An old type and direction that
+/// disagree are left alone until one of them is changed.
+export const draftOf = (t) => ({
+  accountID: t.account.id, type: t.type, amount: money(Math.abs(t.amountCents)),
+  direction: t.amountCents === 0 ? directionFor(t.type, "out") : t.amountCents < 0 ? "out" : "in",
+  date: dayKey(t.date), payee: t.payee, categoryID: t.category?.id ?? null, checkNumber: t.checkNumber,
+  notes: t.notes, isCleared: t.isCleared, isVerified: !t.needsReview,
+});
+
 /// "1,234.5" or "$1234.50" as whole cents; null for anything that isn't an amount above zero.
 export function parseCents(text) {
   const match = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d{0,2}))?$/.exec(text.trim());
@@ -35,13 +45,14 @@ export function parseDay(text) {
   return match && Number(match[1]) >= 1900 ? noon(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
 }
 
-/// What still has to be filled in, by field; empty when the draft can be saved.
-export function problems(draft) {
+/// What still has to be filled in, by field; empty when the draft can be saved. When editing, an
+/// amount of zero or a missing name that was already there (`original`) is allowed to stay.
+export function problems(draft, original) {
   const result = {};
   if (!draft.accountID) result.account = "Choose an account.";
-  if (parseCents(draft.amount) == null) result.amount = "Enter an amount above zero, like 12.34. Use Money Out or Money In instead of a minus sign.";
+  if (parseCents(draft.amount) == null && draft.amount !== original?.amount) result.amount = "Enter an amount above zero, like 12.34. Use Money Out or Money In instead of a minus sign.";
   if (!parseDay(draft.date)) result.date = "Choose a date.";
-  if (!draft.payee.trim()) result.payee = "Enter who the money went to or came from.";
+  if (!draft.payee.trim() && draft.payee !== original?.payee) result.payee = "Enter who the money went to or came from.";
   return result;
 }
 
@@ -70,11 +81,12 @@ export function payeeSuggestions(index, text, limit = 5) {
 }
 
 /// Fills in the category, type, and direction from a payee's last use. The account is left alone.
-/// The amount's sign decides when an old type and direction disagree.
-export function applyPayee(draft, { name, last }) {
+/// The amount's sign decides when an old type and direction disagree. When editing, only the
+/// category is filled in, like the app.
+export function applyPayee(draft, { name, last }, isEditing = false) {
   draft.payee = name;
   if (last.category) draft.categoryID = last.category.id;
-  if (last.type === "transfer") return;
+  if (isEditing || last.type === "transfer") return;
   draft.direction = last.amountCents === 0 ? directionFor(last.type, "out") : last.amountCents < 0 ? "out" : "in";
   draft.type = matchingType(last.type, draft.direction);
 }

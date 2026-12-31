@@ -1,17 +1,23 @@
-// The New Transaction form, laid out like the app's TransactionEditorView. Its rules are in
+// The New Transaction and Edit Transaction form, laid out like the app's TransactionEditorView. Its rules are in
 // draft.js; saving is app.js's job.
 
 import { el, icon, money } from "./ui.js";
 import { transactionTypes } from "./records.js";
 import {
-  newDraft, matchingType, directionFor, parseCents, problems, usesCheckNumber, payeeIndex,
+  newDraft, draftOf, matchingType, directionFor, parseCents, problems, usesCheckNumber, payeeIndex,
   payeeSuggestions, applyPayee, visibleCategories, categorySuggestions,
 } from "./draft.js";
 
-/// Opens the form. `onSave(draft)` saves it and returns null when it worked, or a message to
-/// show; the form stays open with everything still filled in until it has.
-export function openEditor({ model, account, onSave }) {
-  const draft = newDraft((account && !account.isManual && !account.isClosed ? account : model.registerAccounts[0])?.id ?? null);
+/// Opens the form, for a new transaction in `account` or to edit `transaction`. `onSave(draft)`
+/// saves it and returns null when it worked, or a message to show; the form stays open with
+/// everything still filled in until it has. `onDelete()` deletes the transaction the same way.
+export function openEditor({ model, account, transaction, onSave, onDelete, onClose }) {
+  const original = transaction && draftOf(transaction);
+  const draft = original ? { ...original }
+    : newDraft((account && !account.isManual && !account.isClosed ? account : model.registerAccounts[0])?.id ?? null);
+  // A closed account isn't offered, unless the transaction is already in it.
+  const accounts = [...model.registerAccounts];
+  if (transaction && !accounts.includes(transaction.account)) accounts.unshift(transaction.account);
   const payees = payeeIndex(model);
   const fields = {};
   let isSaving = false;
@@ -65,7 +71,7 @@ export function openEditor({ model, account, onSave }) {
     fields.isVerified.checked = draft.isVerified || draft.isCleared;
     fields.isVerified.disabled = draft.isCleared;
     checkRow.hidden = !usesCheckNumber(draft, accountNow());
-    const found = showsProblems ? problems(draft) : {};
+    const found = showsProblems ? problems(draft, original) : {};
     for (const [key, node] of Object.entries(messages)) {
       node.textContent = found[key] ?? "";
       node.hidden = !found[key];
@@ -91,7 +97,7 @@ export function openEditor({ model, account, onSave }) {
   const payeeField = suggestingField({
     input: input("payee", { type: "text", placeholder: "Vendor or person", "aria-describedby": "new-payee-problem" }),
     suggest: (text) => payeeSuggestions(payees, text).map((entry) => ({ title: entry.name, entry })),
-    onChoose: ({ entry }) => { applyPayee(draft, entry); update(); categoryField.show(categoryName()); },
+    onChoose: ({ entry }) => { applyPayee(draft, entry, Boolean(original)); update(); categoryField.show(categoryName()); },
   });
 
   const categoryInput = el("input", { id: "new-category", type: "text", autocomplete: "off", placeholder: "None" });
@@ -106,6 +112,7 @@ export function openEditor({ model, account, onSave }) {
     // An exact name chooses that category, an empty field chooses None, and anything else puts
     // back the category that was chosen.
     onLeave: (text) => {
+      if (text.trim() === categoryName()) return;
       const query = text.trim().toLowerCase();
       const exact = visibleCategories(model, draft.categoryID).find((c) => c.fullName.toLowerCase() === query);
       choose(query ? exact?.id ?? draft.categoryID : null);
@@ -117,10 +124,18 @@ export function openEditor({ model, account, onSave }) {
   const saveButton = el("button", { type: "submit" }, "Save");
   const cancelButton = el("button", { type: "button", className: "secondary", onClick: () => dialog.close() }, "Cancel");
 
+  const deleteButton = original && el("button", { type: "button", id: "delete-transaction", className: "secondary destructive", onClick: () => {
+    if (isSaving) return;
+    const name = original.payee ? `“${original.payee}” for ${original.amount}` : `The transaction for ${original.amount}`;
+    if (confirm(`Delete this transaction?\n\n${name} will be deleted from the app on all your devices too. Undo can bring it back until you close this page.`)) {
+      finish(deleteButton, "Deleting…", onDelete);
+    }
+  } }, "Delete");
+
   const form = el("form", { noValidate: true },
-    el("h2", { id: "new-title" }, "New Transaction"),
+    el("h2", { id: "new-title" }, original ? "Edit Transaction" : "New Transaction"),
     el("div", { className: "form-group" },
-      row("accountID", "Account", choice("accountID", model.registerAccounts.map((a) => [a.id, a.title])), message("account")),
+      row("accountID", "Account", choice("accountID", accounts.map((a) => [a.id, a.title])), message("account")),
       row("type", "Type", choice("type", Object.entries(transactionTypes).filter(([key]) => key !== "transfer"))),
       el("div", { className: "form-row" }, el("span", { className: "form-label" }, "Direction"), el("div", { className: "form-control" }, directions)),
       row("amount", "Amount", amountField, message("amount")),
@@ -133,45 +148,66 @@ export function openEditor({ model, account, onSave }) {
       row("notes", "Notes", input("notes", { type: "text" })),
       row("isCleared", "Cleared", check("isCleared")),
       row("isVerified", "Amount Verified", check("isVerified"))),
-    el("p", { className: "caption" }, "Transfers, card payments, and splits are added in the app for now."),
+    original ? null : el("p", { className: "caption" }, "Transfers, card payments, and splits are added in the app for now."),
     failure,
-    el("div", { className: "form-buttons" }, cancelButton, saveButton));
+    el("div", { className: "form-buttons" }, deleteButton, cancelButton, saveButton));
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (isSaving) return;
-    categoryField.leave();
-    const found = problems(draft);
-    showsProblems = true;
-    update();
-    const first = Object.keys(found)[0];
-    if (first) return fields[first === "account" ? "accountID" : first].focus();
+  /// Saves or deletes with the form waiting, then closes it or shows what went wrong.
+  async function finish(button, busyTitle, work) {
+    const title = button.textContent;
     isSaving = true;
     failure.hidden = true;
-    saveButton.textContent = "Saving…";
+    button.textContent = busyTitle;
     for (const control of form.elements) control.disabled = true;
-    const text = await onSave({ ...draft });
+    const text = await work();
     if (!text) return dialog.close();
     isSaving = false;
-    saveButton.textContent = "Save";
+    button.textContent = title;
     for (const control of form.elements) control.disabled = false;
     update();
     failure.textContent = text;
     failure.hidden = false;
+    failure.scrollIntoView({ block: "nearest" });
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (isSaving) return;
+    categoryField.leave();
+    const found = problems(draft, original);
+    showsProblems = true;
+    update();
+    const first = Object.keys(found)[0];
+    if (first) return fields[first === "account" ? "accountID" : first].focus();
+    finish(saveButton, "Saving…", () => onSave({ ...draft }));
   });
 
   const dialog = el("dialog", { id: "editor", className: "editor", "aria-labelledby": "new-title" }, form);
   // Escape doesn't throw away what's been filled in without asking, or interrupt a save.
   dialog.addEventListener("cancel", (event) => {
     if (event.target !== dialog) return;
-    const hasEntries = draft.amount.trim() || draft.payee.trim() || draft.notes.trim();
-    if (isSaving || (hasEntries && !confirm("Discard this transaction?"))) event.preventDefault();
+    const hasEntries = original ? Object.keys(draft).some((key) => draft[key] !== original[key])
+      : draft.amount.trim() || draft.payee.trim() || draft.notes.trim();
+    if (isSaving || (hasEntries && !confirm(original ? "Discard your changes?" : "Discard this transaction?"))) event.preventDefault();
   });
-  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("close", () => { dialog.remove(); onClose?.(); });
   update();
+  categoryField.show(categoryName());
   document.body.append(dialog);
   dialog.showModal();
   amountField.focus();
+}
+
+/// A short message to close, for a transaction this form can't edit yet.
+export function openNotice({ title, text, onClose }) {
+  const dialog = el("dialog", { id: "editor", className: "editor", "aria-labelledby": "notice-title" },
+    el("form", { method: "dialog" },
+      el("h2", { id: "notice-title" }, title),
+      el("p", {}, text),
+      el("div", { className: "form-buttons" }, el("button", { type: "submit" }, "OK"))));
+  dialog.addEventListener("close", () => { dialog.remove(); onClose?.(); });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 /// A text field with matches listed below as you type. Arrow keys and Return choose one (Return
