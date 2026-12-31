@@ -78,6 +78,9 @@ export function sampleSources() {
     add("BalanceSnapshot", { account: retirement, date: day(28), balanceCents: 164_000_00 + m * 1_450_00 + Math.round(Math.sin(m) * 900_00) });
     add("BalanceSnapshot", { account: mortgage, date: day(2), balanceCents: -(186_000_00 - m * 640_00) });
   }
+  // Not cleared yet, one with an amount to check.
+  transaction(visa, addDays(today(), -1), "Corner Grocer", -62_35, groceries, { isCleared: 0 });
+  transaction(rewards, today(), "Taco Garden", -31_80, dining, { isCleared: 0, needsReview: 1 });
   transaction(checking, noon(2024, 11, 31), "Opening Balance", 4_500_00, null, { typeRaw: "deposit" });
   transaction(savings, noon(2024, 11, 31), "Opening Balance", 8_200_00, null, { typeRaw: "deposit" });
 

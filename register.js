@@ -17,7 +17,7 @@ const clearedFilters = [
 /// The register's rows are worked out once per account and kept until the data changes.
 const cache = new WeakMap();
 
-export function registerPage({ model, account, view, setView }) {
+export function registerPage({ model, account, view, setView, editing }) {
   if (account?.isManual) return manualAccountPage(model, account);
 
   let byAccount = cache.get(model);
@@ -62,7 +62,7 @@ export function registerPage({ model, account, view, setView }) {
       showAccount ? el("th", { className: "account" }, "Account") : null,
       el("th", { className: "number" }, "Amount"),
       showAccount ? null : el("th", { className: "number balance" }, "Balance"))),
-    el("tbody", {}, visible.slice(0, limit).map((row) => rowElement(row, showAccount))));
+    el("tbody", {}, visible.slice(0, limit).map((row) => rowElement(row, showAccount, editing))));
   page.append(el("div", { className: "card table-card" }, table));
 
   page.append(el("div", { className: "table-footer" },
@@ -71,9 +71,10 @@ export function registerPage({ model, account, view, setView }) {
   return page;
 }
 
-function rowElement(row, showAccount) {
+function rowElement(row, showAccount, editing) {
   const status = row.isCleared ? ["check", "cleared", "Cleared"] : row.isPending ? ["clock", "pending", "Pending"] : ["circle", "", "Not cleared"];
   const name = row.payee ? prettyName(row.payee) : transactionTypes[row.type] ?? "";
+  const isSaving = editing.isSaving(row.id);
   const details = [
     row.checkNumber ? `Check ${row.checkNumber}` : null,
     row.notes || null,
@@ -81,18 +82,33 @@ function rowElement(row, showAccount) {
   // On narrow screens the date, account, and category move under the name.
   const narrow = [shortDate(row.date), showAccount ? row.accountName : null, row.category || null].filter(Boolean).join(" · ");
   return el("tr", { className: row.isPending ? "future" : "" },
-    el("td", { className: `status ${status[1]}`, title: status[2] }, icon(status[0]), el("span", { className: "visually-hidden" }, status[2])),
+    el("td", { className: `status ${status[1]}` }, el("button", {
+      type: "button", id: `cleared-${row.id}`, className: "row-button", "aria-pressed": String(row.isCleared), disabled: isSaving,
+      title: `${status[2]}. Click to mark ${row.isCleared ? "not cleared" : "cleared"}.`, "aria-label": `Cleared: ${name}, ${money(row.amountCents)}`,
+      onClick: () => editing.setCleared(row.transaction, !row.isCleared),
+    }, icon(status[0]))),
     el("td", { className: "date" }, shortDate(row.date)),
     el("td", { className: "payee" },
-      el("div", { className: "payee-name" }, row.isLinked ? el("span", { title: "Transfer" }, icon("transfer", "icon inline")) : null, name,
-        row.needsReview ? el("span", { className: "verify", title: "Added by a recurring item; the amount is an estimate until verified" }, "Verify") : null),
+      el("div", { className: "payee-name" }, row.isLinked ? el("span", { title: "Transfer" }, icon("transfer", "icon inline")) : null, name),
       details ? el("div", { className: "caption" }, details) : null,
       el("div", { className: "caption narrow-only" }, narrow)),
     el("td", { className: "category" }, row.category),
     showAccount ? el("td", { className: "account" }, row.accountName) : null,
-    el("td", { className: "number" }, amount(row.amountCents),
+    el("td", { className: "number" }, el("div", { className: "amount-cell" }, verifyButton(row, name, isSaving, editing), amount(row.amountCents)),
       !showAccount ? el("div", { className: "caption narrow-only" }, money(row.balanceCents)) : null),
     showAccount ? null : el("td", { className: "number balance" }, amount(row.balanceCents)));
+}
+
+/// The app's orange mark beside an amount that needs checking; click it once the amount is right.
+/// Uncleared transactions that are fine have a faint one, to flag the amount to check later.
+function verifyButton(row, name, isSaving, editing) {
+  if (!row.needsReview && row.isCleared) return null;
+  return el("button", {
+    type: "button", id: `verified-${row.id}`, className: `row-button verify ${row.needsReview ? "needed" : ""}`, disabled: isSaving,
+    "aria-pressed": String(!row.needsReview), "aria-label": `Amount verified: ${name}, ${money(row.amountCents)}`,
+    title: row.needsReview ? "Amount not verified. Click to mark it verified." : "Flag this amount to check later.",
+    onClick: () => editing.setVerified(row.transaction, row.needsReview),
+  }, icon("flagged"));
 }
 
 function summaryBar(model, account, rows) {

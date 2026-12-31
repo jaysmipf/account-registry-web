@@ -11,29 +11,31 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <!-- RELEASE: ./bump-version.sh raises this number (here and in the import map) with each
        change, so browsers fetch the new files instead of a saved copy. -->
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=12">
   <script type="importmap">
     {
       "imports": {
-        "./app.js": "./app.js?v=11",
-        "./budget.js": "./budget.js?v=11",
-        "./business.js": "./business.js?v=11",
-        "./calc.js": "./calc.js?v=11",
-        "./cloud.js": "./cloud.js?v=11",
-        "./config.js": "./config.js?v=11",
-        "./dashboard.js": "./dashboard.js?v=11",
-        "./dates.js": "./dates.js?v=11",
-        "./events.js": "./events.js?v=11",
-        "./forecast.js": "./forecast.js?v=11",
-        "./goals.js": "./goals.js?v=11",
-        "./insights.js": "./insights.js?v=11",
-        "./liabilities.js": "./liabilities.js?v=11",
-        "./recurring.js": "./recurring.js?v=11",
-        "./records.js": "./records.js?v=11",
-        "./register.js": "./register.js?v=11",
-        "./sample.js": "./sample.js?v=11",
-        "./trends.js": "./trends.js?v=11",
-        "./ui.js": "./ui.js?v=11"
+        "./app.js": "./app.js?v=12",
+        "./budget.js": "./budget.js?v=12",
+        "./business.js": "./business.js?v=12",
+        "./calc.js": "./calc.js?v=12",
+        "./cloud.js": "./cloud.js?v=12",
+        "./config.js": "./config.js?v=12",
+        "./dashboard.js": "./dashboard.js?v=12",
+        "./dates.js": "./dates.js?v=12",
+        "./edits.js": "./edits.js?v=12",
+        "./events.js": "./events.js?v=12",
+        "./forecast.js": "./forecast.js?v=12",
+        "./goals.js": "./goals.js?v=12",
+        "./insights.js": "./insights.js?v=12",
+        "./liabilities.js": "./liabilities.js?v=12",
+        "./recurring.js": "./recurring.js?v=12",
+        "./records.js": "./records.js?v=12",
+        "./register.js": "./register.js?v=12",
+        "./sample.js": "./sample.js?v=12",
+        "./trends.js": "./trends.js?v=12",
+        "./ui.js": "./ui.js?v=12",
+        "./write.js": "./write.js?v=12"
       }
     }
   </script>
@@ -49,7 +51,7 @@
       <!-- Apple's own button, drawn by CloudKit JS; hidden and pressed by the button above. -->
       <div id="apple-sign-in-button" class="ck-button" aria-hidden="true"></div>
       <p id="sign-in-error" class="error" role="alert" hidden></p>
-      <p class="caption">View only. Your data comes straight from iCloud and isn’t saved on this computer.
+      <p class="caption">Your data comes straight from iCloud and isn’t saved on this computer. Changes you make here show up in the app.
         If your Apple Account uses Advanced Data Protection, turn on “Access iCloud Data on the Web” in iCloud settings first.</p>
     </div>
   </section>
@@ -61,7 +63,7 @@
       <div class="sidebar-top">
         <button id="sidebar-close" type="button" class="link sidebar-close">Done</button>
         <h1><img class="sidebar-icon" src="app-icon.png" alt="" width="26" height="26">Account Registry</h1>
-        <p class="household"><span id="household-name"></span><span class="view-only">View Only</span></p>
+        <p class="household"><span id="household-name"></span></p>
       </div>
       <ul id="account-list" class="nav-list"></ul>
       <div class="sidebar-footer">
@@ -78,6 +80,7 @@
         <h2 id="page-title">Account Registry</h2>
         <span class="header-end">
           <span id="sync-status" class="caption" role="status"></span>
+          <button id="undo" type="button" class="secondary small-button" hidden>Undo</button>
           <button id="refresh" type="button" class="secondary small-button">Refresh</button>
         </span>
       </header>
@@ -87,6 +90,6 @@
   </div>
 
   <script src="https://cdn.apple-cloudkit.com/ck/2/cloudkit.js"></script>
-  <script type="module" src="app.js?v=11"></script>
+  <script type="module" src="app.js?v=12"></script>
 </body>
 </html>

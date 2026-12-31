@@ -2,7 +2,7 @@
 //
 // Web keys (API tokens) are made in CloudKit Console › Account Registry's container ›
 // Tokens & Keys › API Tokens, one per environment. They aren't secrets: each only works from the
-// website addresses allowed on it, and only reads what the signed-in Apple Account owns or has
+// website addresses allowed on it, and only reaches what the signed-in Apple Account owns or has
 // been shared.
 export const config = {
   containerIdentifier: "iCloud.com.solid.education.AccountRegistry",

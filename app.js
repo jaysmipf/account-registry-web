@@ -1,9 +1,11 @@
-// Account Registry on the web: a view-only look at the household's iCloud data. Sign in with the
-// Apple Account the app uses, and see the Dashboard and registers worked out the app's way.
-// Nothing is ever written to iCloud, and nothing is saved in the browser but display choices.
+// Account Registry on the web: the household's iCloud data. Sign in with the Apple Account the app
+// uses, and see the Dashboard and registers worked out the app's way. Transactions can be marked
+// cleared and verified; nothing is saved in the browser but display choices.
 
 import { config } from "./config.js";
-import { CloudLoader } from "./cloud.js";
+import { CloudLoader, mergeSaved } from "./cloud.js";
+import { commit, changedRecord } from "./write.js";
+import { setCleared, setVerified, undoing } from "./edits.js";
 import { buildHousehold, groups } from "./records.js";
 import { analyze, isZeroBalanceCard } from "./calc.js";
 import { el, amount, icon, colors, kindIcons } from "./ui.js";
@@ -135,6 +137,7 @@ async function signedIn(user) {
     state.model = null;
     state.views = {};
     loader = null;
+    clearEdits();
     $("page").replaceChildren();
     $("account-list").replaceChildren();
     showAccount("");
@@ -241,11 +244,130 @@ function useSources(sources, { keepViews = false } = {}) {
   const household = buildHousehold(sources);
   state.model = household ? analyze(household) : null;
   if (!keepViews) state.views = {};
+  // An update that arrives while someone types or tabs through the page leaves them where they were.
+  const keepFocus = keepViews ? document.activeElement?.id : null;
   renderSidebar();
-  renderPage({ keepScroll: keepViews });
+  renderPage({ keepScroll: keepViews, keepFocus });
 }
 
-$("refresh").addEventListener("click", () => (isSample ? useSources(sampleSources()) : load()));
+$("refresh").addEventListener("click", () => {
+  if (!isSample) return inTurn(load);
+  clearEdits();
+  useSources(sample = sampleSources());
+});
+
+// MARK: Saving changes
+
+/// Sample data's records, changed on this page only.
+let sample = null;
+/// Changes saved since signing in, newest last, so Undo can put them back.
+let undoStack = [];
+/// Transactions being saved; their buttons wait.
+const saving = new Set();
+/// Saving and refreshing take turns, so each starts from the latest records.
+let turn = Promise.resolve();
+const inTurn = (work) => (turn = turn.then(work).catch((error) => showError("Something went wrong", error)));
+
+function clearEdits() {
+  undoStack = [];
+  saving.clear();
+  showUndo();
+}
+
+function showUndo() {
+  const last = undoStack.at(-1);
+  $("undo").hidden = !last;
+  $("undo").title = last ? `Undo ${last.label}` : "";
+  $("undo").setAttribute("aria-label", last ? `Undo ${last.label}` : "Undo");
+}
+
+const editing = {
+  isSaving: (id) => saving.has(id),
+  setCleared: (t, cleared) => edit(t, cleared ? "Mark Cleared" : "Mark Not Cleared", (now) => setCleared(now, cleared)),
+  setVerified: (t, verified) => edit(t, verified ? "Mark Verified" : "Mark Needs Review", (now) => setVerified(now, verified)),
+};
+
+/// Saves a change to a transaction. `makeChanges` gets the transaction as it is when its turn comes.
+function edit({ id, payee }, label, makeChanges) {
+  const button = document.activeElement?.id;
+  saving.add(id);
+  redraw();
+  inTurn(async () => {
+    try {
+      const transaction = state.model?.transactions.find((t) => t.id === id);
+      const changes = transaction ? makeChanges(transaction) : [];
+      if (changes.length && await save(changes, `“${payee || "Transfer"}”`)) {
+        undoStack.push({ label, payee, changes });
+        setStatus(`${label}: saved`);
+      }
+    } finally {
+      saving.delete(id);
+      showUndo();
+      redraw(button);
+    }
+  });
+}
+
+$("undo").addEventListener("click", () => {
+  $("undo").disabled = true;
+  inTurn(async () => {
+    try {
+      const last = undoStack.at(-1);
+      if (!last || !state.model) return;
+      const records = new Map(state.model.source.records.map((r) => [r.recordName, r]));
+      const changes = undoing(last.changes, (name) => records.get(name));
+      if (!changes) {
+        undoStack.pop();
+        showError(`“${last.payee || "Transfer"}” was changed again since, so it wasn't undone`);
+      } else if (await save(changes, `“${last.payee || "Transfer"}”`)) {
+        undoStack.pop();
+        setStatus(`Undid ${last.label}`);
+      }
+    } finally {
+      $("undo").disabled = false;
+      showUndo();
+      redraw();
+    }
+  });
+});
+
+/// Saves changes together to the household's place in iCloud and shows the result. False, with
+/// a message, when they weren't saved.
+async function save(changes, name) {
+  hideError();
+  const { source } = state.model;
+  if (isSample) {
+    const byName = new Map(changes.map((c) => [c.record.recordName, c]));
+    source.records = source.records.map((r) => (byName.has(r.recordName) ? mergeSaved(r, changedRecord(r, byName.get(r.recordName).fields)) : r));
+    useSources(sample, { keepViews: true });
+    return true;
+  }
+  setStatus("Saving…");
+  const current = loader;
+  try {
+    const saved = await commit(source.database, source.zoneID, { update: changes.map((c) => changedRecord(c.record, c.fields)) });
+    if (loader !== current) return false; // Signed out meanwhile.
+    loader.applySaved(source.key, saved);
+    useSources(loader.sources(), { keepViews: true });
+    return true;
+  } catch (error) {
+    if (loader !== current) return false;
+    setStatus("");
+    if (error.isConflict) {
+      await load();
+      showError(`${name} was changed on another device, so your change wasn't saved. The latest version is showing now; try again if it still needs the change`);
+    } else {
+      showError(`Couldn't save the change to ${name}. Choose Refresh to see its current state, then try again`, error);
+    }
+    return false;
+  }
+}
+
+/// Draws the page again in place. The keyboard stays where it is, or goes back to `button`, which
+/// loses it while its change saves.
+function redraw(button) {
+  if (state.model) renderPage({ keepScroll: true, keepFocus: document.activeElement?.id || button });
+}
 
 function startSample() {
   state.isSignedIn = true;
@@ -253,7 +375,7 @@ function startSample() {
   $("signed-in").hidden = false;
   $("sample-banner").hidden = false;
   showAccount("Sample Data");
-  useSources(sampleSources());
+  useSources(sample = sampleSources());
   setStatus("Sample data");
 }
 
@@ -342,7 +464,7 @@ function renderPage(options = {}) {
   };
   if (route.key.startsWith("liability:")) pages[route.key] = () => liabilityDetailPage({ model, account: route.account, prefs, go });
   try {
-    page.replaceChildren((pages[route.key] ?? (() => registerPage({ model, account: route.account ?? null, view, setView })))());
+    page.replaceChildren((pages[route.key] ?? (() => registerPage({ model, account: route.account ?? null, view, setView, editing })))());
   } catch (error) {
     // A page that can't be drawn says so, instead of leaving the last page on screen.
     console.error(`Couldn't show ${route.title}`, error);
@@ -356,7 +478,7 @@ function renderPage(options = {}) {
   if (options.keepScroll) window.scrollTo(0, scroll);
   if (options.keepFocus) {
     const field = document.getElementById(options.keepFocus);
-    field?.focus();
+    field?.focus({ preventScroll: true });
     field?.setSelectionRange?.(field.value.length, field.value.length);
   }
 }

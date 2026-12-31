@@ -1,9 +1,10 @@
 # Account Registry on the Web
 
-A view-only browser version of Account Registry. Sign in with the Apple Account the app's
-iCloud Sync uses, and the site reads the household straight from iCloud (CloudKit JS): the
-owner's private database, or the shared database for a household shared with you. Nothing is
-written to iCloud, and nothing but display choices is saved in the browser.
+A browser version of Account Registry. Sign in with the Apple Account the app's iCloud Sync uses,
+and the site reads the household straight from iCloud (CloudKit JS): the owner's private database
+(including the separate zone a household moves to once it's shared), or the shared database for a
+household shared with you. Transactions can be marked cleared and verified; everything else is
+view only. Nothing but display choices is saved in the browser.
 
 Hosted on GitHub Pages at https://money.fastnotes.info. Plain HTML, CSS, and JavaScript with no
 build step: edit the files and push.
@@ -47,9 +48,14 @@ build step: edit the files and push.
 Every screen a viewer needs from the app is now on the website. Not here yet: a category's
 month-by-month history (Budget › category in the app), the Business Expense PDF, and anything
 that changes data (that's the read/write step below).
-9. **Later: read/write**, starting with adding a transaction. Records must be written the way
-   Core Data's iCloud sync expects (every `CD_` field, `CD_entityName`), so this waits until
-   the view-only site has been reliable for a while.
+9. **Editing transactions**, in steps. Tested against the app on Dec 30, 2026: it accepts records
+   added, changed, and deleted on the web when they're in Core Data's format.
+   - **Done: mark cleared and verified** from a register, with Undo until the page closes. Clearing
+     also verifies, on both sides of a transfer, like the app.
+   - Next: add a transaction, then edit and delete, then transfers and splits.
+
+   Every save is all or nothing and carries each record's change tag, so iCloud refuses it if
+   another device changed the record first. Web changes don't appear in the app's Recent Changes.
 
 ## One-time setup
 
@@ -70,7 +76,10 @@ that changes data (that's the read/write step below).
 
 - `app.js`: sign-in and sign-out, the sidebar, pages, loading, and signing out after 30
   minutes with no activity (`config.idleSignOutMinutes`).
-- `cloud.js`: reading the records from iCloud (read only, nothing cached).
+- `cloud.js`: reading the records from iCloud (nothing cached in the browser).
+- `write.js`: saving records in the app's format. `edits.js`: what each change does, following the
+  app's `TransactionWriter`. **When its rules change in the app, change them here too.**
+- `write-test.html`, `write-test.js`: a temporary page that tests saving to Development.
 - `records.js`: turning the app's `CD_` records into accounts, categories, transactions,
   recurring items, and events; picks the household like the app (shared first).
 - `calc.js`: the app's calculations, each naming the Swift type it copies. **When a rule

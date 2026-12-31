@@ -58,7 +58,9 @@ export async function commit(database, zoneID, { create = [], update = [], remov
   if (response.hasErrors) {
     // In a batch that failed together, the other records only say so; report the actual cause.
     const cause = response.errors.find((e) => codeOf(e) !== "ATOMIC_ERROR" && codeOf(e) !== "ATOMIC_FAILURE") ?? response.errors[0];
-    throw new SaveError(codeOf(cause), cause?.reason);
+    // iCloud calls adding a record that's already there a conflict.
+    const onlyAdds = !update.length && !remove.length;
+    throw new SaveError(onlyAdds && codeOf(cause) === "CONFLICT" ? "EXISTS" : codeOf(cause), cause?.reason);
   }
   return response.records;
 }

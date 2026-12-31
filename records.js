@@ -37,7 +37,7 @@ export function buildHousehold(sources) {
   pool.sort((a, b) => b.accounts - a.accounts
     || (date(a.ledger, "createdAt") ?? 0) - (date(b.ledger, "createdAt") ?? 0));
   const { byType, ledger, source } = pool[0];
-  return household(byType, ledger, source.shared);
+  return { ...household(byType, ledger, source.shared), source };
 }
 
 function groupByType(records) {
@@ -138,6 +138,7 @@ function household(byType, ledgerRecord, isShared) {
     if (!account) continue;
     transactions.set(record.recordName, {
       id: record.recordName,
+      record,
       date: date(record, "date") ?? new Date(0),
       createdAt: date(record, "createdAt") ?? new Date(0),
       type: text(record, "typeRaw") || "debit",

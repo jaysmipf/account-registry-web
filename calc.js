@@ -137,6 +137,7 @@ export function registerRows(model, account) {
     running += t.amountCents;
     return {
       id: t.id,
+      transaction: t,
       date: t.date,
       type: t.type,
       checkNumber: t.checkNumber,
