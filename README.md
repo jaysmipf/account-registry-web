@@ -71,9 +71,9 @@ that changes data (that's the read/write step below).
    another device changed the record first. Web changes don't appear in the app's Recent Changes.
 
 10. **Done: Settings.** Style, Amounts, which sidebar items show, closed accounts, start screen, the
-    transactions export, and the changes made on this website, each with Undo. The app keeps these
-    on each device, not in iCloud, so the website's are its own, saved in the browser. Gradients
-    and a subtle Card Tint start on, the way the site already looked; the app starts with both off.
+    transactions export, and the changes made on this website, each with Undo. They're shared with
+    the app through iCloud (item 12). Until the app has synced its choices, gradients
+    and a subtle Card Tint start on here, the way the site already looked.
     Hide Balances replaces amounts with “$•••” everywhere except the transaction form.
 
 11. **Done: accounts, categories and budgets, and balance updates** (the app's Manage section, and
@@ -86,6 +86,12 @@ that changes data (that's the read/write step below).
       added in the app since the form opened count as a change.
     - Undoing a new account or category is refused once something uses it.
     - Accounts are closed here but deleted only in the app, which makes a safety backup first.
+12. **Done: the same settings everywhere.** One `AppSettings` record named `app-settings`, in the
+    default zone of the person's own private database, holds the Style, Amounts, Sidebar, and
+    Display choices, each with when it was made; the latest wins. The first device to sync fills
+    in everything, and the website only ever adds choices made on it. Hide Balances stays on each
+    device. The record type is in the app's `CloudKitSchema.ckdb` and **must be deployed to
+    Production** before TestFlight or the site without `?env=dev` can save it.
     - Staying in the app: iCloud Sync and sharing, notifications, Face ID, backups, and import.
 
 ## One-time setup
@@ -108,6 +114,8 @@ that changes data (that's the read/write step below).
 - `app.js`: sign-in and sign-out, the sidebar, pages, loading, and signing out after 30
   minutes with no activity (`config.idleSignOutMinutes`).
 - `cloud.js`: reading the records from iCloud (nothing cached in the browser).
+- `settingsync.js`: sharing the Settings choices with the app. Its names and values must match the
+  app's `SyncedSetting`.
 - `settings.js`: the Settings page. `style.js`: its look and amount choices, drawn by `styles.css`.
 - `write.js`: saving records in the app's format. `edits.js`: what each change does, following the
   app's `TransactionWriter`. **When its rules change in the app, change them here too.**

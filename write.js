@@ -84,7 +84,8 @@ export async function commit(database, zoneID, step) {
 }
 
 async function commitOnce(database, zoneID, { create = [], update = [], replace = [], remove = [] }) {
-  const batch = database.newRecordsBatch({ atomic: true, zoneID });
+  // Without a zone it's the default one, for a single record; iCloud has no all-or-nothing saves there.
+  const batch = database.newRecordsBatch(zoneID ? { atomic: true, zoneID } : { atomic: false });
   if (create.length) batch.create(create);
   if (update.length) batch.update(update);
   if (replace.length) batch.replace(replace);

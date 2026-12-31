@@ -1,5 +1,5 @@
-// Settings, with the app's sections and names where the website has the same thing. Everything
-// here is saved in this browser only, so the app and other computers keep their own choices.
+// Settings, with the app's sections and names where the website has the same thing. Choices are
+// shared with the app through iCloud (settingsync.js), except Hide Balances.
 
 import { el, icon, amount, download } from "./ui.js";
 import { appearances, accents, cardTints, negativeStyles } from "./style.js";
@@ -8,7 +8,7 @@ import { dayKey } from "./dates.js";
 
 /// `sections` are the sidebar's Plan and Reports; `changes` are the ones Undo can put back,
 /// newest last.
-export function settingsPage({ model, prefs, setPref, sections, changes, undo, isUndoing }) {
+export function settingsPage({ model, prefs, setPref, sections, changes, undo, isUndoing, syncStatus }) {
   const row = (id, iconName, title, control) => el("div", { className: "setting-row" },
     el("label", { for: id }, el("span", { className: "nav-icon" }, icon(iconName)), title), control);
   const toggle = (key, iconName, title) => row(`set-${key}`, iconName, title, el("input", {
@@ -32,8 +32,8 @@ export function settingsPage({ model, prefs, setPref, sections, changes, undo, i
 
   const startScreen = row("set-startScreen", "loans", "Start Screen",
     el("select", { id: "set-startScreen", onChange: (e) => setPref("startScreen", e.target.value) },
-      optionList([["dashboard", "Dashboard"], ["all", "All Transactions"], ["budget", "Budget"], ["forecast", "Balance Forecast"]], prefs.startScreen),
-      el("optgroup", { label: "Registers" }, optionList(model.registerAccounts.map((a) => [`account:${a.id}`, a.title]), prefs.startScreen))));
+      optionList([["dashboard", "Dashboard"], ["allTransactions", "All Transactions"], ["budget", "Budget"], ["forecast", "Balance Forecast"]], prefs.startScreen),
+      el("optgroup", { label: "Registers" }, optionList(model.registerAccounts.map((a) => [`account:${a.startID}`, a.title]), prefs.startScreen))));
 
   // A sample of the current choices: the hero's fill, a balance, and a negative amount.
   const preview = el("div", { className: "style-preview", "aria-hidden": "true" },
@@ -46,7 +46,8 @@ export function settingsPage({ model, prefs, setPref, sections, changes, undo, i
     el("button", { type: "button", className: "secondary small-button", id: `undo-change-${i}`, disabled: isUndoing, "aria-label": `Undo ${entry.label}, ${entry.payee || "Transfer"}`, onClick: () => undo(entry) }, "Undo")));
 
   return el("div", { className: "settings" },
-    el("p", { className: "muted" }, "These choices are saved in this browser only. The app and your other devices keep their own."),
+    el("p", { className: "muted" }, "Your choices are the same here, in the app, and on your other devices when the app’s iCloud Sync is on. They’re yours alone, not the household’s. Hide Balances stays in this browser."),
+    el("p", { id: "settings-status", className: "caption", role: "status", hidden: !syncStatus }, syncStatus),
     section("Style", "Card Tint sets how much of each card’s color shows across its top. Compact Rows fits more transactions and accounts on screen.",
       preview,
       choice("appearance", "contrast", "Appearance", appearances),
@@ -64,6 +65,7 @@ export function settingsPage({ model, prefs, setPref, sections, changes, undo, i
     section("Display", null,
       toggle("showsClosedAccounts", "briefcase", "Show Closed Accounts"),
       toggle("hideZeroCards", "credit", "Hide $0 Credit Cards"),
+      toggle("sidebarHidesZeroCards", "credit", "Hide $0 Credit Cards in the Sidebar"),
       startScreen),
     section("Data", "The export has every transaction in the sheet’s column layout, the same as the app’s. It’s saved to this computer’s downloads.",
       count("cash", "Accounts", model.accounts.length),

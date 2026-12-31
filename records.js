@@ -62,6 +62,8 @@ function household(byType, ledgerRecord, isShared) {
       title: prettyName(name),
       institution: text(record, "institution"),
       number: text(record, "number"),
+      /// How Start Screen names it, the same as in the app.
+      startID: text(record, "id").toUpperCase() || record.recordName,
       kind: kinds[kind] ? kind : "checking",
       accountClass: text(record, "classRaw") || kinds[kind]?.accountClass || "asset",
       ownership: text(record, "ownershipRaw") || null,

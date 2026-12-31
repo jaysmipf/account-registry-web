@@ -1,5 +1,5 @@
 // How the website looks and how amounts read: the app's Settings › Style choices (AppStyle).
-// They're saved in this browser only. styles.css does the drawing, from the attributes set on
+// They're kept in this browser, and shared with the app by settingsync.js. styles.css does the drawing, from the attributes set on
 // the page here; index.html sets the first two early so the page doesn't flash on opening.
 
 import { amountStyle } from "./ui.js";

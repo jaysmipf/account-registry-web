@@ -28,6 +28,7 @@ import { businessPage } from "./business.js";
 import { budgetPage } from "./budget.js";
 import { settingsPage } from "./settings.js";
 import { applyStyle, styleDefaults } from "./style.js";
+import { SettingsSync } from "./settingsync.js";
 import { sampleSources } from "./sample.js";
 
 const $ = (id) => document.getElementById(id);
@@ -44,16 +45,36 @@ const state = {
   views: {},
 };
 
-// MARK: Display choices (the app's Settings and dashboard toggles), saved in this browser
+// MARK: Display choices (the app's Settings and dashboard toggles), kept in this browser. The ones
+// in Settings are shared with the app through iCloud.
 
 const prefsKey = "accountRegistryPrefs";
 const prefs = {
   balancesExpanded: false, hideZeroCards: true, showsClosedAccounts: false, startScreen: "dashboard", sidebarHidden: [], ...styleDefaults, ...JSON.parse(localStorage.getItem(prefsKey) ?? "{}"),
 };
+// Choices saved by older versions of this page.
+if (prefs.startScreen === "all") prefs.startScreen = "allTransactions";
+prefs.sidebarHidesZeroCards ??= prefs.hideZeroCards;
+
+/// Shares the choices with the app while signed in.
+let settingsSync = null;
+/// Done once the first look at iCloud's choices is, or it has taken too long to wait for.
+let settingsReady = null;
+
 function setPref(key, value) {
   prefs[key] = value;
   localStorage.setItem(prefsKey, JSON.stringify(prefs));
+  settingsSync?.changed(key);
   if (key === "hidesBalances") isRevealed = false;
+  restyle();
+}
+
+/// Puts choices made in the app or on another computer to use.
+function usePrefs(changes) {
+  // A new start screen is for next time; stay on the page that's open.
+  if (state.model && !location.hash) history.replaceState(null, "", startHash());
+  Object.assign(prefs, changes);
+  localStorage.setItem(prefsKey, JSON.stringify(prefs));
   restyle();
 }
 
@@ -75,8 +96,10 @@ $("reveal").addEventListener("click", () => {
   isRevealed = !isRevealed;
   restyle();
 });
-// Leaving the page covers amounts again, like the app going to the background.
+// Leaving the page covers amounts again, like the app going to the background. Coming back looks
+// for choices made in the app meanwhile.
 document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && settingsSync && Date.now() - settingsSync.lastRead > 10_000) settingsSync.sync();
   if (!document.hidden || !isRevealed) return;
   isRevealed = false;
   restyle();
@@ -172,6 +195,8 @@ async function signedIn(user) {
     state.model = null;
     state.views = {};
     loader = null;
+    settingsSync?.stop();
+    settingsSync = null;
     clearEdits();
     $("editor")?.close();
     $("page").replaceChildren();
@@ -180,6 +205,11 @@ async function signedIn(user) {
     signedOut();
   });
   startIdleTimer();
+  settingsSync = new SettingsSync({
+    database: container.privateCloudDatabase, prefs, use: usePrefs,
+    onStatus: () => { if (state.model && currentRoute().key === "settings") redraw(); },
+  });
+  settingsReady = Promise.race([settingsSync.sync(), new Promise((resolve) => setTimeout(resolve, 3000))]);
   await load();
 }
 
@@ -231,6 +261,8 @@ async function load() {
       else setStatus(`Updating… ${count.toLocaleString()} changes`);
     });
     if (isFirstLoad) {
+      // The start screen and look come first, so the page doesn't change right after opening.
+      await settingsReady;
       localStorage.setItem(itemCountKey, String(sources.reduce((n, s) => n + s.records.length, 0)));
     }
     useSources(sources, { keepViews: !isFirstLoad });
@@ -290,7 +322,10 @@ function useSources(sources, { keepViews = false } = {}) {
 }
 
 $("refresh").addEventListener("click", () => {
-  if (!isSample) return inTurn(load);
+  if (!isSample) {
+    settingsSync?.sync();
+    return inTurn(load);
+  }
   clearEdits();
   useSources(sample = sampleSources());
 });
@@ -553,8 +588,10 @@ function startSample() {
 /// The page to open to, from Settings: a screen, or an account's register while it's open.
 function startHash() {
   const [screen, id] = prefs.startScreen.split(":");
-  if (screen !== "account") return routes[screen] ?? routes.dashboard;
-  return state.model?.registerAccounts.some((a) => a.id === id) ? `#/account/${encodeURIComponent(id)}` : routes.dashboard;
+  if (screen !== "account") return routes[screen === "allTransactions" ? "all" : screen] ?? routes.dashboard;
+  // Older versions of this page saved iCloud's name for the account.
+  const account = state.model?.registerAccounts.find((a) => a.startID === id || a.id === id);
+  return account ? `#/account/${encodeURIComponent(account.id)}` : routes.dashboard;
 }
 
 /// The page from the address: #/dashboard, #/transactions, or #/account/<id>.
@@ -608,8 +645,8 @@ function render() {
 
 function renderPage(options = {}) {
   const page = $("page");
-  $("new-transaction").hidden = !state.model?.registerAccounts.length;
   if (!state.model) {
+    $("new-transaction").hidden = true;
     $("page-title").textContent = "Account Registry";
     page.replaceChildren(el("section", { className: "card empty" },
       el("h3", {}, "No household found"),
@@ -617,6 +654,9 @@ function renderPage(options = {}) {
     return;
   }
   const route = currentRoute();
+  // Only where the new transaction would show: All Transactions, or an open account's register.
+  $("new-transaction").hidden = !(route.key === "all" ? state.model.registerAccounts.length
+    : route.key.startsWith("account:") && state.model.registerAccounts.includes(route.account));
   $("page-title").textContent = route.title;
   document.title = `${route.title} · Account Registry`;
   for (const button of $("signed-in").querySelectorAll("[data-route]")) {
@@ -630,7 +670,8 @@ function renderPage(options = {}) {
   };
   const model = state.model;
   const pages = {
-    settings: () => settingsPage({ model, prefs, setPref, sections: sidebarSections, changes: undoStack, undo, isUndoing }),
+    settings: () => settingsPage({ model, prefs, setPref, sections: sidebarSections, changes: undoStack, undo, isUndoing,
+      syncStatus: settingsSync?.isWaiting ? "Your latest choices haven’t reached iCloud yet. They’re kept here and sent again when you choose Refresh or come back to this page." : null }),
     accounts: () => accountsPage({ model, managing }),
     categories: () => categoriesPage({ model, view, setView, managing }),
     dashboard: () => dashboardPage({ model, openAccount, openPage: (key) => go(routes[key]), prefs, setPref }),
@@ -725,7 +766,7 @@ function renderSidebar() {
   for (const group of groups) {
     // $0 cards follow Hide $0 Credit Cards, unless one is open.
     const accounts = (prefs.showsClosedAccounts ? model.accounts : model.openAccounts).filter((a) => groupKey(a) === group.key
-      && !(prefs.hideZeroCards && isZeroBalanceCard(model, a) && route.account !== a));
+      && !(prefs.sidebarHidesZeroCards && isZeroBalanceCard(model, a) && route.account !== a));
     if (!accounts.length) continue;
     const total = accounts.filter((a) => !a.isClosed).reduce((sum, a) => sum + model.balance(a).cleared, 0);
     if (!section(group.title, amount(total, "nav-amount section-total"))) continue;
